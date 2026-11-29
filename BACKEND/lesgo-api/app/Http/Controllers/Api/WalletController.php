@@ -14,6 +14,7 @@ use App\Services\PaymentGatewayManager;
 use App\Services\PaymentGatewayService;
 use App\Services\PayMongoService;
 use App\Services\WalletService;
+use App\Services\WalletTopUpReconciler;
 use App\Services\WalletValidationService;
 use App\Services\WalletWithdrawalService;
 use Illuminate\Http\JsonResponse;
@@ -140,7 +141,31 @@ class WalletController extends Controller
 
     public function myWallet(Request $request): JsonResponse
     {
-        return $this->showByUser($request, $this->walletOwnerId($request->user()));
+        $ownerId = $this->walletOwnerId($request->user());
+        $this->settlePendingTopUps($ownerId);
+
+        return $this->showByUser($request, $ownerId);
+    }
+
+    /**
+     * Credit top-ups paid at the gateway whose webhook/confirm was missed, so
+     * the balance is right the next time the wallet is opened. At most once a
+     * minute per wallet, and never fails the request.
+     */
+    private function settlePendingTopUps(int $ownerId): void
+    {
+        try {
+            $hasPending = WalletTopUp::where('user_id', $ownerId)
+                ->where('status', 'pending')
+                ->where('created_at', '>=', now()->subDays(30))
+                ->exists();
+
+            if ($hasPending && Cache::add("wallets:topup-reconcile:{$ownerId}", 1, 60)) {
+                app(WalletTopUpReconciler::class)->reconcileForUser($ownerId);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Pending top-up check failed', ['user_id' => $ownerId, 'error' => $e->getMessage()]);
+        }
     }
 
     public function myTransactions(Request $request): JsonResponse

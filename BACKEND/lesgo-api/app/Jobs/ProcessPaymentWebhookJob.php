@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\RegistrationFeePayment;
 use App\Models\WalletTopUp;
+use App\Services\WalletTopUpReconciler;
 use App\Models\WalletWithdrawal;
 use App\Services\WalletWithdrawalService;
 use App\Services\MissionRewardPayoutService;
@@ -120,26 +121,13 @@ class ProcessPaymentWebhookJob implements ShouldQueue
                 }
             }
 
-            // Search by gateway_reference (new) or xendit_invoice_id (legacy)
-            $topUp = WalletTopUp::where('gateway_reference', $reference)
-                ->orWhere('xendit_invoice_id', $reference)
-                ->first();
+            $topUp = $this->findWalletTopUp($reference);
 
             if ($topUp) {
                 if ($status === 'paid' && !$topUp->isPaid()) {
-                    WalletService::completeTopUp($topUp);
-
-                    NotificationService::send(
-                        user: $topUp->user_id,
-                        type: 'wallet.topup',
-                        title: 'LesPay Top-up Successful',
-                        body: '₱' . number_format((float) $topUp->amount, 2) . ' has been added to your wallet.',
-                        data: [
-                            'wallet_top_up_id' => $topUp->id,
-                            'amount'           => $topUp->amount,
-                        ],
-                        channel: 'push'
-                    );
+                    if (WalletService::creditTopUpOnce($topUp)) {
+                        WalletTopUpReconciler::notifyCredited($topUp);
+                    }
                 } elseif ($status === 'failed' && !$topUp->isPaid()) {
                     $topUp->update(['status' => 'failed']);
                 }
@@ -258,6 +246,48 @@ class ProcessPaymentWebhookJob implements ShouldQueue
                 'provider'   => $this->provider,
             ]);
         });
+    }
+
+    /**
+     * Match a webhook to a LesPay top-up. PayMongo may send only payment.paid,
+     * whose id is the payment (pay_...), not the checkout session we stored,
+     * so fall back to the external id carried in the event or the payment.
+     */
+    private function findWalletTopUp(string $reference): ?WalletTopUp
+    {
+        // Search by gateway_reference (new) or xendit_invoice_id (legacy)
+        $topUp = WalletTopUp::where('gateway_reference', $reference)
+            ->orWhere('xendit_invoice_id', $reference)
+            ->first();
+
+        if ($topUp || $this->provider !== 'paymongo') {
+            return $topUp;
+        }
+
+        $externalId = $this->payload['external_id'] ?? null;
+        if (is_string($externalId) && str_starts_with($externalId, 'lespay-topup-')) {
+            $topUp = WalletTopUp::where('external_id', $externalId)->first();
+            if ($topUp) {
+                return $topUp;
+            }
+        }
+
+        if (str_starts_with(strtolower($reference), 'pay_') && \App\Services\PayMongoService::configured()) {
+            try {
+                $payment = app(\App\Services\PayMongoService::class)->getPayment($reference);
+                $paymentExternalId = $payment['metadata']['external_id'] ?? null;
+                if (is_string($paymentExternalId) && str_starts_with($paymentExternalId, 'lespay-topup-')) {
+                    return WalletTopUp::where('external_id', $paymentExternalId)->first();
+                }
+            } catch (\Throwable $e) {
+                Log::warning('PayMongo payment fetch failed while matching a top-up', [
+                    'payment_id' => $reference,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return null;
     }
 
     private function resolveStatus(string $providerStatus): ?string

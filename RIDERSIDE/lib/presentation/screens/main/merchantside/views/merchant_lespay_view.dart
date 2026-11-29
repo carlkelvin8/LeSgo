@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../../core/services/merchant_wallet_api.dart';
+import '../../../../../core/utils/lespay_topup_fee.dart';
 import '../../../../provider/main/merchantside/merchant_wallet_provider.dart';
 import '../../../../widgets/widgets.dart';
 import '../merchant_withdrawal_history_screen.dart';
@@ -1102,8 +1103,8 @@ class _TopUpSheetState extends ConsumerState<_TopUpSheet> {
   }
 
   double get _amount => double.tryParse(_ctrl.text.trim()) ?? 0;
-  double get _fee => _amount * 0.03;
-  double get _total => _amount + _fee;
+  double get _fee => LespayTopupFee.calculate(_amount).feeAmount;
+  double get _total => LespayTopupFee.calculate(_amount).totalCharge;
 
   Future<void> _submit() async {
     if (_amount < 50) {
@@ -1115,35 +1116,30 @@ class _TopUpSheetState extends ConsumerState<_TopUpSheet> {
       _error = null;
     });
     try {
-      final result = await MerchantWalletApi.createTopUpInvoice(amount: _amount);
+      // The notifier keeps the checkout and confirms it with the server when
+      // the merchant returns, so the wallet is credited even if the gateway
+      // webhook is late or missed.
+      final notifier = ref.read(merchantWalletProvider.notifier);
+      final checkout = await notifier.startTopUp(_amount);
       if (!mounted) return;
-      final invoiceUrl = result['invoice_url']?.toString() ??
-          result['checkout_url']?.toString() ??
-          result['payment_url']?.toString();
-      if (invoiceUrl != null && invoiceUrl.isNotEmpty) {
-        Navigator.of(context).pop();
-        final uri = Uri.tryParse(invoiceUrl);
-        if (uri != null) {
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          } else {
-            await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-          }
-          Future.delayed(const Duration(seconds: 5), () {
-            ref.read(merchantWalletProvider.notifier).loadWallet();
-          });
-        }
-      } else {
-        setState(() {
-          _processing = false;
-          _error = 'No payment link received. Please try again.';
-        });
+      Navigator.of(context).pop();
+      final uri = Uri.tryParse(checkout.invoiceUrl);
+      if (uri == null) return;
+      final opened = await canLaunchUrl(uri)
+          ? await launchUrl(uri, mode: LaunchMode.externalApplication)
+          : await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+      if (opened) {
+        // Returning to the app reloads the wallet (didChangeAppLifecycleState),
+        // which confirms the checkout first.
+        await notifier.loadWallet(silent: true);
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _processing = false;
-          _error = MerchantWalletApi.extractError(e);
+          _error = e is StateError
+              ? e.message
+              : MerchantWalletApi.extractError(e);
         });
       }
     }

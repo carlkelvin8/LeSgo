@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/merchant_wallet_api.dart';
@@ -94,45 +96,133 @@ class MerchantWalletNotifier extends StateNotifier<MerchantWalletState> {
     );
   }
 
+  /// Checkout opened by this session's last top-up, not yet credited.
+  MerchantTopUpCheckout? _pendingTopUp;
+  DateTime? _pendingTopUpStartedAt;
+  bool _confirmingTopUp = false;
+
+  /// How long to keep asking the server about a checkout the merchant left.
+  /// After this the server's own reconciliation still credits a late payment.
+  static const _pendingTopUpWindow = Duration(minutes: 30);
+
   Future<void> loadWallet({bool silent = false}) async {
     if (!mounted || !canManageWallet) return;
     final revision = ++_loadRevision;
     if (!silent) {
       state = state.copyWith(isLoading: true, clearError: true);
     }
-    try {
-      final wallet = await MerchantWalletApi.getWallet();
-      if (!mounted || revision != _loadRevision) return;
-      final transactions = await MerchantWalletApi.getTransactions();
-      if (!mounted || revision != _loadRevision) return;
 
-      // Load withdrawal summary
-      WithdrawalSummaryDto? summary;
-      try {
-        summary = await _withdrawalDataSource.getSummary();
-      } catch (e) {
-        // Withdrawal summary is optional, don't fail if it errors
-        print('Warning: Failed to load withdrawal summary: $e');
-      }
+    // A paid checkout is credited here, before the balance is read, so the
+    // merchant sees the money as soon as they come back from PayMongo.
+    await confirmPendingTopUp();
+    if (!mounted || revision != _loadRevision) return;
 
-      if (!mounted || revision != _loadRevision) return;
+    // Balance, history and the withdrawal summary load independently: one
+    // failing request must not blank the others.
+    final results = await Future.wait<Object?>([
+      _capture(MerchantWalletApi.getWallet),
+      _capture(MerchantWalletApi.getTransactions),
+      _capture(_withdrawalDataSource.getSummary),
+    ]);
+    if (!mounted || revision != _loadRevision) return;
 
-      final balance = _toDouble(wallet['balance']);
-      state = state.copyWith(
-        balance: balance,
-        availableBalance: summary?.availableBalance ?? balance,
-        pendingWithdrawals: summary?.pendingWithdrawals ?? 0,
-        transactions: transactions,
-        withdrawalSummary: summary,
-        isLoading: false,
-      );
-    } catch (e) {
-      if (!mounted || revision != _loadRevision) return;
-      state = state.copyWith(
-        isLoading: false,
-        error: MerchantWalletApi.extractError(e),
+    final wallet = results[0];
+    final transactions = results[1];
+    final summary = results[2] is WithdrawalSummaryDto
+        ? results[2] as WithdrawalSummaryDto
+        : null;
+    if (results[2] is _LoadFailure) {
+      // Optional: the balance still shows without it.
+      debugPrint(
+        'Merchant withdrawal summary failed: ${(results[2] as _LoadFailure).error}',
       );
     }
+
+    final walletOk = wallet is Map<String, dynamic>;
+    final transactionsOk = transactions is List<Map<String, dynamic>>;
+    final balance = walletOk ? _toDouble(wallet['balance']) : state.balance;
+
+    final failure = !walletOk
+        ? wallet as _LoadFailure
+        : (!transactionsOk ? transactions as _LoadFailure : null);
+
+    state = state.copyWith(
+      balance: balance,
+      availableBalance: summary?.availableBalance ?? balance,
+      pendingWithdrawals: summary?.pendingWithdrawals ?? state.pendingWithdrawals,
+      transactions: transactionsOk ? transactions : null,
+      withdrawalSummary: summary,
+      isLoading: false,
+      error: failure == null
+          ? null
+          : MerchantWalletApi.extractError(failure.error),
+      clearError: failure == null,
+    );
+  }
+
+  static Future<Object?> _capture(Future<Object?> Function() load) async {
+    try {
+      return await load();
+    } catch (e) {
+      return _LoadFailure(e);
+    }
+  }
+
+  /// Creates a PayMongo checkout for [amount] and remembers it so the top-up
+  /// is confirmed with the server once the merchant returns to the app.
+  Future<MerchantTopUpCheckout> startTopUp(double amount) async {
+    final result = await MerchantWalletApi.createTopUpInvoice(amount: amount);
+    final invoiceId = (result['invoice_id'] ?? result['id'])?.toString() ?? '';
+    final invoiceUrl = (result['invoice_url'] ??
+                result['checkout_url'] ??
+                result['payment_url'])
+            ?.toString() ??
+        '';
+    if (invoiceId.isEmpty || invoiceUrl.isEmpty) {
+      throw StateError('No payment link received. Please try again.');
+    }
+    final checkout = MerchantTopUpCheckout(
+      invoiceId: invoiceId,
+      invoiceUrl: invoiceUrl,
+    );
+    _pendingTopUp = checkout;
+    _pendingTopUpStartedAt = DateTime.now();
+    return checkout;
+  }
+
+  /// Asks the server to verify the open checkout with PayMongo and credit the
+  /// wallet. Returns true when the top-up is credited.
+  Future<bool> confirmPendingTopUp() async {
+    final checkout = _pendingTopUp;
+    final startedAt = _pendingTopUpStartedAt;
+    if (checkout == null || _confirmingTopUp || !mounted) return false;
+    if (startedAt != null &&
+        DateTime.now().difference(startedAt) > _pendingTopUpWindow) {
+      _clearPendingTopUp();
+      return false;
+    }
+
+    _confirmingTopUp = true;
+    try {
+      await MerchantWalletApi.confirmTopUp(invoiceId: checkout.invoiceId);
+      _clearPendingTopUp();
+      return true;
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      // 402: not paid yet, keep asking on the next refresh.
+      // 404/422: the server has no such top-up, stop asking.
+      if (code == 404 || code == 422) _clearPendingTopUp();
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _confirmingTopUp = false;
+    }
+  }
+
+  void _clearPendingTopUp() {
+    _pendingTopUp = null;
+    _pendingTopUpStartedAt = null;
   }
 
   Future<bool> transferToRider({
@@ -262,7 +352,16 @@ class MerchantWalletNotifier extends StateNotifier<MerchantWalletState> {
   }
 }
 
+class _LoadFailure {
+  const _LoadFailure(this.error);
+  final Object error;
+}
+
 final merchantWalletProvider =
-    StateNotifierProvider<MerchantWalletNotifier, MerchantWalletState>(
-      (ref) => MerchantWalletNotifier(ref),
-    );
+    StateNotifierProvider<MerchantWalletNotifier, MerchantWalletState>((ref) {
+  // One wallet per signed-in account: switching accounts must not show the
+  // previous store's balance, and a wallet created before the user finished
+  // loading must load once they have.
+  ref.watch(riderAuthProvider.select((s) => s.user?.id));
+  return MerchantWalletNotifier(ref);
+});

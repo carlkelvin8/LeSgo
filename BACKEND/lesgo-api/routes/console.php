@@ -23,6 +23,9 @@ Schedule::command('orders:reassign-stale --timeout=10')->everyFiveMinutes();
 // Process scheduled orders ready for assignment — runs every minute
 Schedule::command('orders:process-scheduled')->everyMinute();
 
+// Credit LesPay top-ups paid at the gateway whose webhook/confirm was missed.
+Schedule::command('wallets:reconcile-topups --days=3')->everyFiveMinutes()->withoutOverlapping();
+
 // Revoke tokens for suspended drivers — runs nightly at 02:00
 Schedule::job(new ExpireDriverTokensJob, 'default')->dailyAt('02:00');
 
