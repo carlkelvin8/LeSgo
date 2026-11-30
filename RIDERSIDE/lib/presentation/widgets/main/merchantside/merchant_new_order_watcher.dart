@@ -4,7 +4,6 @@ import '../../../../core/services/merchant_order_alert_service.dart';
 import '../../../../core/utils/merchant_order_ops_utils.dart';
 import '../../../../data/data_source/dto/merchant/order_dto.dart';
 import '../../../provider/main/merchantside/merchant_orders_provider.dart';
-import '../../../provider/main/merchantside/merchant_sound_settings_provider.dart';
 import '../../../provider/main/merchantside/printer_settings_provider.dart';
 
 class MerchantNewOrderWatcher extends ConsumerStatefulWidget {
@@ -58,11 +57,10 @@ class _MerchantNewOrderWatcherState extends ConsumerState<MerchantNewOrderWatche
       for (final id in newIds) {
         final order = pendingOrders.firstWhere((item) => item.id == id);
         final orderRef = order.referenceNumber ?? '#${order.id}';
-        final playSound = ref.read(soundEnabledProvider);
-        MerchantOrderAlertService.alertNewOrder(
-          orderRef: orderRef,
-          playSound: playSound,
-        );
+        // The service reads the saved sound setting itself; the
+        // soundEnabledProvider here was still "off" until it loaded, which
+        // silenced the first order after every app start.
+        MerchantOrderAlertService.alertNewOrder(orderRef: orderRef);
         _autoPrintOrder(order);
       }
     }

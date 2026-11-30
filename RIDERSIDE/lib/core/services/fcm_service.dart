@@ -226,8 +226,7 @@ class FcmService with WidgetsBindingObserver {
   }) async {
     if (!_localNotificationsReady || kIsWeb) return;
 
-    await _localNotifications.show(
-      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    await _showSafely(
       title,
       body,
       NotificationDetails(
@@ -238,10 +237,66 @@ class FcmService with WidgetsBindingObserver {
           importance: Importance.high,
           priority: Priority.high,
         ),
-        iOS: const DarwinNotificationDetails(),
+        iOS: const DarwinNotificationDetails(presentSound: true),
       ),
       payload: payload,
     );
+  }
+
+  /// A new order or booking banner on the loud order channel (same sound as
+  /// the backend's order pushes), so it rings even if the in-app alarm can't.
+  Future<void> showOrderAlertNotification({
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    if (!_localNotificationsReady || kIsWeb) return;
+
+    await _showSafely(
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          orderChannelId,
+          'New Orders',
+          channelDescription: 'Loud alert for new orders and bookings',
+          importance: Importance.max,
+          priority: Priority.max,
+          playSound: true,
+          sound: RawResourceAndroidNotificationSound('order_bell'),
+          category: AndroidNotificationCategory.call,
+        ),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBanner: true,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive,
+        ),
+      ),
+      payload: payload,
+    );
+  }
+
+  /// Shows a banner; if the app may not post notifications (the user said
+  /// no), that is logged rather than thrown, so callers such as the order
+  /// alarm still do their part.
+  Future<void> _showSafely(
+    String title,
+    String body,
+    NotificationDetails details, {
+    String? payload,
+  }) async {
+    try {
+      await _localNotifications.show(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        title,
+        body,
+        details,
+        payload: payload,
+      );
+    } catch (e) {
+      AppLogger.warn('Could not show notification "$title": $e');
+    }
   }
 
   Future<void> _initLocalNotifications() async {
@@ -342,23 +397,21 @@ class FcmService with WidgetsBindingObserver {
     final notification = message.notification;
     if (notification == null) return;
 
-    // Check if this is an order notification
-    final isOrderNotification = _isOrderNotification(message);
+    final title = notification.title ?? 'LeSgo Affiliates';
+    final body = notification.body ?? '';
+    final payload = _extractPayload(message);
 
-    if (isOrderNotification) {
-      // Play order alert sound
-      try {
-        await OrderSoundAlertService().playOrderAlert();
-      } catch (e) {
-        AppLogger.debug('Could not play order alert sound: $e');
-      }
+    if (!_isOrderNotification(message)) {
+      await showLocalNotification(title: title, body: body, payload: payload);
+      return;
     }
 
-    await showLocalNotification(
-      title: notification.title ?? 'LeSgo Affiliates',
-      body: notification.body ?? '',
-      payload: _extractPayload(message),
-    );
+    // Banner first: the alarm may ring until acknowledged and must not hold
+    // it back.
+    await showOrderAlertNotification(title: title, body: body, payload: payload);
+    unawaited(OrderSoundAlertService().playOrderAlert().catchError((Object e) {
+      AppLogger.debug('Could not play order alert sound: $e');
+    }));
   }
 
   /// Check if the message is an order notification

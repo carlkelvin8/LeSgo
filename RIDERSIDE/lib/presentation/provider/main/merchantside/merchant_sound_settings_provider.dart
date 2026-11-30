@@ -26,7 +26,9 @@ final availableSoundsProvider = Provider<Map<String, String>>((ref) {
 class SoundEnabledNotifier extends StateNotifier<bool> {
   late final OrderSoundAlertService _service;
 
-  SoundEnabledNotifier() : super(false) {
+  // Matches the service default (on), so nothing reads "off" before the
+  // saved setting has loaded.
+  SoundEnabledNotifier() : super(true) {
     _init();
   }
 
@@ -50,7 +52,7 @@ class SoundEnabledNotifier extends StateNotifier<bool> {
 class SoundVolumeNotifier extends StateNotifier<double> {
   late final OrderSoundAlertService _service;
 
-  SoundVolumeNotifier() : super(0.7) {
+  SoundVolumeNotifier() : super(1.0) {
     _init();
   }
 
