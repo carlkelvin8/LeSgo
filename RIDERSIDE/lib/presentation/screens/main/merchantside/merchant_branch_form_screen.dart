@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/utils/snackbar_utils.dart';
 import '../../../../data/data_source/dto/merchant/partner_branch.dart';
@@ -55,6 +56,16 @@ class _MerchantBranchFormScreenState
     _region.dispose();
     _phone.dispose();
     super.dispose();
+  }
+
+  /// The store's main branch (or any pinned branch) to start the map at.
+  LatLng? _storeCenter() {
+    final branches = ref.read(merchantBranchesProvider).branches
+        .where((b) => b.hasLocation && b.id != widget.branch?.id)
+        .toList()
+      ..sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
+    if (branches.isEmpty) return null;
+    return LatLng(branches.first.latitude!, branches.first.longitude!);
   }
 
   Future<void> _save() async {
@@ -164,6 +175,8 @@ class _MerchantBranchFormScreenState
               MerchantLocationPinPicker(
                 latitude: _lat,
                 longitude: _lng,
+                // A new branch is usually near the store: start the map there.
+                fallbackCenter: _storeCenter(),
                 hasError: _pinError,
                 onLocationChanged: (lat, lng) => setState(() {
                   _lat = lat;

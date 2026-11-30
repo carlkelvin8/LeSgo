@@ -207,7 +207,8 @@ class PrinterSettingsScreen extends ConsumerWidget {
                                 } else {
                                   SnackBarUtils.showError(
                                     context,
-                                    state.lastError ?? 'Print failed',
+                                    ref.read(printerSettingsProvider).lastError ??
+                                        'Print failed',
                                   );
                                 }
                               }
@@ -357,7 +358,55 @@ class PrinterSettingsScreen extends ConsumerWidget {
               ],
             ),
             SizedBox(height: ResponsiveUtils.spacing(context, 8)),
-            if (state.discoveredDevices.isEmpty && !state.isScanning)
+            if (state.lastError != null && !state.isScanning) ...[
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.all(ResponsiveUtils.spacing(context, 12)),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr(state.lastError!),
+                      style: TextStyle(
+                        fontFamily: 'TT Fors',
+                        fontSize: ResponsiveUtils.fontSize(context, 12),
+                        color: Colors.orange.shade900,
+                      ),
+                    ),
+                    if (state.needsPermissionSettings)
+                      TextButton(
+                        onPressed: () => ref
+                            .read(printerSettingsProvider.notifier)
+                            .openPermissionSettings(),
+                        child: Text(context.tr('Open Settings')),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(height: ResponsiveUtils.spacing(context, 8)),
+            ],
+            if (!state.hasScanned && state.discoveredDevices.isEmpty && !state.isScanning)
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: ResponsiveUtils.spacing(context, 16),
+                ),
+                child: Center(
+                  child: Text(
+                    context.tr('Tap Scan to list the Bluetooth printers paired with this phone.'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'TT Fors',
+                      fontSize: ResponsiveUtils.fontSize(context, 12),
+                      color: context.sub(Colors.grey.shade500),
+                    ),
+                  ),
+                ),
+              )
+            else if (state.discoveredDevices.isEmpty && !state.isScanning && state.lastError == null)
               Padding(
                 padding: EdgeInsets.symmetric(
                   vertical: ResponsiveUtils.spacing(context, 24),
@@ -435,7 +484,8 @@ class PrinterSettingsScreen extends ConsumerWidget {
                         } else {
                           SnackBarUtils.showError(
                             context,
-                            state.lastError ?? 'Connection failed',
+                            ref.read(printerSettingsProvider).lastError ??
+                                'Connection failed',
                           );
                         }
                       }

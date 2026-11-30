@@ -253,6 +253,20 @@ const Map<String, String> merchantFilipinoLiterals = {
       'Mag-pin ng lokasyon ng delivery sa checkout para makita ang eksaktong total.',
   'Price (PHP)': 'Presyo (PHP)',
   'Printer Settings': 'Settings ng printer',
+  'Open Settings': 'Buksan ang Settings',
+  'Tap Scan to list the Bluetooth printers paired with this phone.':
+      'I-tap ang Scan para makita ang mga Bluetooth printer na naka-pair sa phone na ito.',
+  'Allow "Nearby devices" so LeSgo can find and use your printer.':
+      'Payagan ang "Nearby devices" para mahanap at magamit ng LeSgo ang printer mo.',
+  'Allow "Nearby devices" for LeSgo in Settings to find and use your printer.':
+      'Payagan ang "Nearby devices" para sa LeSgo sa Settings para mahanap at magamit ang printer mo.',
+  'Allow "Location" so LeSgo can find and use your printer.':
+      'Payagan ang "Location" para mahanap at magamit ng LeSgo ang printer mo.',
+  'Allow "Location" for LeSgo in Settings to find and use your printer.':
+      'Payagan ang "Location" para sa LeSgo sa Settings para mahanap at magamit ang printer mo.',
+  'Turn on Bluetooth to find your printer.': 'I-on ang Bluetooth para mahanap ang printer mo.',
+  'Could not read paired Bluetooth devices. Try again.':
+      'Hindi mabasa ang mga naka-pair na Bluetooth device. Subukan ulit.',
   'Processing': 'Pinoproseso',
   'Product Analytics': 'Analytics ng produkto',
   'Profile': 'Profile',
