@@ -206,6 +206,11 @@ class UserController extends Controller
         }
 
         $oldPerms = $user->admin_permissions;
+        // A new number has not been verified by anyone yet.
+        if (array_key_exists('phone_number', $validated)
+            && trim((string) $validated['phone_number']) !== trim((string) $user->phone_number)) {
+            $user->phone_verified_at = null;
+        }
         $user->update($validated);
 
         // Audit max level
@@ -214,18 +219,55 @@ class UserController extends Controller
                 \App\Models\AuditLog::create([
                     'user_id' => $request->user()?->id,
                     'action' => 'update_user_permissions',
-                    'auditable_type' => User::class,
-                    'auditable_id' => $user->id,
+                    'resource_type' => User::class,
+                    'resource_id' => $user->id,
                     'old_values' => ['admin_role' => $user->getOriginal('admin_role'), 'admin_permissions' => $oldPerms],
                     'new_values' => ['admin_role' => $validated['admin_role'] ?? null, 'admin_permissions' => $validated['admin_permissions'] ?? null],
                     'ip_address' => $request->ip(),
                     'user_agent' => $request->userAgent(),
+                    'occurred_at' => now(),
                 ]);
             }
         } catch (\Throwable $e) {}
 
         return redirect()->route('admin.users.show', $user)
             ->with('success', 'User updated successfully.');
+    }
+
+    /**
+     * Mark the user's current phone number as verified, e.g. after an admin
+     * confirmed it by calling the user. Recorded in the audit log.
+     */
+    public function verifyPhone(Request $request, User $user)
+    {
+        if (trim((string) $user->phone_number) === '') {
+            return back()->withErrors(['user' => 'This user has no phone number to verify.']);
+        }
+
+        if ($user->phone_verified_at) {
+            return back()->with('success', 'Phone number is already verified.');
+        }
+
+        $user->forceFill(['phone_verified_at' => now()])->save();
+
+        try {
+            \App\Models\AuditLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => 'verify_phone',
+                'event_type' => 'phone_verified_by_admin',
+                'event_category' => 'data_modification',
+                'resource_type' => User::class,
+                'resource_id' => $user->id,
+                'old_values' => ['phone_verified_at' => null],
+                'new_values' => ['phone_number' => $user->phone_number, 'phone_verified_at' => $user->phone_verified_at?->toIso8601String()],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'occurred_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+        }
+
+        return back()->with('success', 'Phone number marked as verified.');
     }
 
     public function toggleStatus(User $user)

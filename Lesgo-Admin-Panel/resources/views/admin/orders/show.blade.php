@@ -8,12 +8,14 @@
     <div class="bg-white rounded-xl shadow-sm p-6">
         <h3 class="font-semibold text-gray-800 mb-4">Order Information</h3>
         <div class="space-y-3 text-sm">
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Status</span><x-status-badge status="{{ $order->status }}" /></div>
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Status</span><x-status-badge :status="$order->status" :label="$order->statusLabel()" /></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Customer</span><span>{{ $order->customer?->name ?? 'N/A' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Partner</span><span>{{ $order->partner?->name ?? 'N/A' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Driver</span><span>{{ $order->driver?->user?->name ?? 'Unassigned' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Service</span><span>{{ $order->service?->name ?? 'N/A' }}</span></div>
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Payment</span><span>{{ ucfirst($order->payment_status) }} ({{ ucfirst($order->payment_method ?? 'N/A') }})</span></div>
+            @php $pay = $order->paymentDisplay(); @endphp
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Payment</span><span><x-status-badge :status="$pay['status']" :label="$pay['label']" /> <span class="text-xs text-gray-500">{{ ucfirst($order->payment_method ?? 'cash') }}</span></span></div>
+            @if($order->cancel_reason)<div class="flex justify-between border-b pb-2 gap-4"><span class="text-gray-500">Cancel reason</span><span class="text-right">{{ $order->cancel_reason }}</span></div>@endif
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Created</span><span>{{ $order->created_at->format('M d, Y H:i') }}</span></div>
         </div>
 
@@ -30,22 +32,39 @@
     <div class="lg:col-span-2 space-y-6">
         <div class="bg-white rounded-xl shadow-sm p-6">
             <h3 class="font-semibold text-gray-800 mb-4">Fare Breakdown</h3>
+            @php
+                $order->items_total = $order->lesbuyItems->sum(fn ($i) => (float) ($i->actual_price ?? $i->estimated_price ?? 0) * (float) $i->quantity);
+            @endphp
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                <div class="bg-gray-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500">Items</p>
+                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->items_total, 2) }}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3 text-center">
+                    <p class="text-xs text-gray-500">Discount</p>
+                    <p class="text-lg font-bold text-gray-800">₱{{ number_format((float) ($order->discount_amount ?? 0), 2) }}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3 text-center md:col-span-2">
+                    <p class="text-xs text-gray-500">Total charged</p>
+                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->totalAmount(), 2) }}</p>
+                </div>
+            </div>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Estimated</p>
-                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->estimated_fare, 2) }}</p>
+                    <p class="text-lg font-bold text-gray-800">₱{{ number_format((float) $order->estimated_fare, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Actual</p>
                     <p class="text-lg font-bold text-green-600">₱{{ number_format($order->actual_fare ?? 0, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">Platform Fee</p>
-                    <p class="text-lg font-bold text-blue-600">₱{{ number_format($order->platform_fee, 2) }}</p>
+                    <p class="text-xs text-gray-500">LesGo Share</p>
+                    <p class="text-lg font-bold text-blue-600">₱{{ number_format((float) ($order->platform_share ?? $order->platform_fee), 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">Driver Share</p>
-                    <p class="text-lg font-bold text-purple-600">₱{{ number_format($order->driver_share, 2) }}</p>
+                    <p class="text-xs text-gray-500">Rider Share</p>
+                    <p class="text-lg font-bold text-purple-600">₱{{ number_format((float) $order->driver_share, 2) }}</p>
                 </div>
             </div>
         </div>
@@ -59,8 +78,8 @@
                 <div class="flex flex-wrap gap-3 items-end">
                     <div class="flex-1 min-w-[200px]">
                         <select name="status" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                            @foreach(['pending','accepted','driver_arrived','in_progress','picked_up','completed','cancelled'] as $s)
-                                <option value="{{ $s }}" {{ $order->status === $s ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $s)) }}</option>
+                            @foreach(\App\Models\Order::STATUS_LABELS as $s => $label)
+                                <option value="{{ $s }}" {{ $order->status === $s ? 'selected' : '' }}>{{ $label }}</option>
                             @endforeach
                         </select>
                     </div>

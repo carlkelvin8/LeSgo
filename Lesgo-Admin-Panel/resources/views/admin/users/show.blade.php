@@ -72,8 +72,22 @@
         <div class="mt-6 space-y-3 text-sm">
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Phone</span>
-                <span class="text-gray-800">{{ $user->phone_number ?? '-' }}</span>
+                <span class="text-gray-800 text-right">
+                    {{ $user->phone_number ?? '-' }}
+                    @if($user->phone_number)
+                        <span class="ml-1"><x-status-badge :status="$user->phone_verified_at ? 'verified' : 'unverified'" /></span>
+                    @endif
+                </span>
             </div>
+            @if($user->phone_number && ! $user->phone_verified_at && auth()->user()->hasAdminPermission('users.manage'))
+            <form method="POST" action="{{ route('admin.users.verify-phone', $user) }}" class="text-right -mt-1"
+                onsubmit="return confirm(@js('Mark '.$user->phone_number.' as verified? Only do this after confirming the number belongs to '.$user->name.'.'))">
+                @csrf
+                <button type="submit" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium">
+                    <i class="fas fa-check-circle mr-1"></i> Verify phone number
+                </button>
+            </form>
+            @endif
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Role</span>
                 <span class="text-gray-800">{{ ucfirst($user->role) }} @if($user->isAdmin()) ({{ $user->adminRoleLabel() }}) @endif</span>

@@ -59,7 +59,12 @@
                                 </div>
                             </div>
                         </td>
-                        <td class="px-6 py-4 text-gray-600" data-label="Phone">{{ $user->phone_number ?? '-' }}</td>
+                        <td class="px-6 py-4 text-gray-600" data-label="Phone">
+                            {{ $user->phone_number ?? '-' }}
+                            @if($user->phone_number)
+                                <div class="mt-1"><x-status-badge :status="$user->phone_verified_at ? 'verified' : 'unverified'" /></div>
+                            @endif
+                        </td>
                         <td class="px-6 py-4" data-label="Role">
                             <x-status-badge :status="$user->role" />
                         </td>

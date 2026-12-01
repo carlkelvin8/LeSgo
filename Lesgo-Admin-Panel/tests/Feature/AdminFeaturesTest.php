@@ -197,6 +197,14 @@ class AdminFeaturesTest extends TestCase
             'estimated_fare' => 100,
         ]);
 
+        // The API applies the change (it shares this database).
+        config(['services.lesgo_api.base_url' => 'https://api.test/api']);
+        \Illuminate\Support\Facades\Http::fake(function ($request) use ($order) {
+            $order->newQuery()->whereKey($order->id)->update(['status' => $request['status']]);
+
+            return \Illuminate\Support\Facades\Http::response(['success' => true]);
+        });
+
         $this->patch(route('admin.orders.status', $order), ['status' => 'accepted'])
             ->assertRedirect(route('admin.orders.show', $order));
 

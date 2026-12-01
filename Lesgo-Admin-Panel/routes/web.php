@@ -77,6 +77,7 @@ Route::prefix('admin')->name('admin.')->middleware(['admin', 'admin.audit'])->gr
         Route::post('/users/{user}/password-reset-otp', [UserController::class, 'sendPasswordResetOtp'])
             ->middleware('throttle:3,1')->name('users.password-reset-otp');
         Route::post('/users/{user}/toggle', [UserController::class, 'toggleStatus'])->name('users.toggle');
+        Route::post('/users/{user}/verify-phone', [UserController::class, 'verifyPhone'])->name('users.verify-phone');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
         Route::delete('/users', [UserController::class, 'bulkDestroy'])->name('users.bulk-destroy');
     });

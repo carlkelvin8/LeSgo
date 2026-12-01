@@ -16,7 +16,7 @@
     </div>
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search by name, license..." value="{{ request('search') }}" />
-        <x-filter-input name="status" label="Status" type="select" :options="['pending' => 'Pending', 'active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All', 'pending' => 'Pending', 'active' => 'Active', 'inactive' => 'Inactive', 'suspended' => 'Suspended']" />
         <x-filter-input name="fee_status" label="Registration Fee" type="select" :options="['' => 'All', 'paid' => 'Paid via PayMongo', 'waived' => 'Waived by Admin', 'unpaid' => 'Unpaid', 'pending' => 'Payment Pending', 'failed' => 'Payment Failed', 'expired' => 'Payment Expired', 'no_record' => 'No Fee Record']" />
     </x-filter-panel>
 </div>

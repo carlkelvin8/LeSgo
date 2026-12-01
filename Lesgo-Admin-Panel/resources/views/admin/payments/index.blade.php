@@ -10,8 +10,8 @@
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search by customer name, email..." value="{{ request('search') }}" />
-        <x-filter-input name="status" label="Status" type="select" :options="['pending' => 'Pending', 'paid' => 'Paid', 'failed' => 'Failed', 'refunded' => 'Refunded']" />
-        <x-filter-input name="method" label="Method" type="select" :options="['cash' => 'Cash', 'card' => 'Card', 'ewallet' => 'E-Wallet']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All', 'pending' => 'Pending', 'paid' => 'Paid', 'failed' => 'Failed', 'refunded' => 'Refunded']" />
+        <x-filter-input name="method" label="Method" type="select" :options="['' => 'All', 'cash' => 'Cash', 'card' => 'Card', 'ewallet' => 'E-Wallet']" />
         <x-filter-input name="date_from" label="From" type="date" />
         <x-filter-input name="date_to" label="To" type="date" />
     </x-filter-panel>
