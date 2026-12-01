@@ -14,10 +14,10 @@ class CustomerServiceMessage {
   final bool isUser;
   final DateTime timestamp;
 
-  /// How IBOW feels about this reply (null on user messages).
+  /// How Lesly feels about this reply (null on user messages).
   final IbowExpression? mood;
 
-  /// Buttons for things IBOW can do after the customer confirms.
+  /// Buttons for things Lesly can do after the customer confirms.
   final List<AgentAction> actions;
 
   /// Buttons that open screens in the app.
@@ -76,7 +76,7 @@ class CustomerServiceChatState {
 }
 
 const _welcomeMessage =
-    'Hi! I’m IBOW, your LeSgo AI assistant. I can help with orders, deliveries, LesPay, vouchers, missions, and account questions. What can I help you with?';
+    "Hi! I'm Lesly, your LeSgo assistant. Tell me what you want to do: book a ride or delivery, check your orders or LesPay, or report a problem.";
 
 class CustomerServiceChatNotifier
     extends StateNotifier<CustomerServiceChatState> {
@@ -151,6 +151,10 @@ class CustomerServiceChatNotifier
         messages: [...state.messages, botMessage],
         isSending: false,
       );
+      // "Book now" was the customer's own instruction: press Book right away.
+      for (final action in reply.actions.where((a) => a.autoRun)) {
+        await runAction(botMessage.id, action);
+      }
     } on GeminiNotConfiguredException catch (e) {
       state = state.copyWith(
         isSending: false,

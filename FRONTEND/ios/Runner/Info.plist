@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Lesly, the LeSgo assistant, listens when you talk to her or say "Lesly" so she can book, check your orders and LesPay, or send a report for you.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Lesly turns what you say into text so she can understand your request.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LeSGo uses the camera to capture your live selfie and government ID for identity verification.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -414,14 +414,15 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
       await openChat(tester, []);
-      await tester.tap(find.byTooltip('Read Ibow reply aloud'));
+      await tester.tap(find.byTooltip('Read Lesly reply aloud'));
       await tester.pump();
-      expect(spoken.single, contains('IBOW'));
+      expect(spoken.single, contains('Lesly'));
     });
 
     testWidgets('Place an order offers all five services', (tester) async {
       await openChat(tester, []);
-      await tester.tap(find.text('Place an order'));
+      await tester.enterText(find.byType(TextField), 'Place an order');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
       for (final service in [

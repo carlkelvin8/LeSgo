@@ -47,13 +47,13 @@ class _CustomerServiceChatScreenState
   Offset? _ibowOffset;
 
   static const _ibowSize = 92.0;
-  // Things IBOW can actually do for you, not just explain.
+  // Things Lesly can actually do for you, not just explain.
   static const _quickQuestions = [
+    'Book a ride',
     'Where is my order?',
+    'My LesPay transactions',
     'Cancel my order',
-    'Order again',
-    'My LesPay balance',
-    'Place an order',
+    'Report a problem',
   ];
 
   @override
@@ -147,7 +147,7 @@ class _CustomerServiceChatScreenState
       if (mounted && request == _speechRequest) {
         SnackBarUtils.showError(
           context,
-          'Ibow voice is unavailable right now.',
+          'Lesly’s voice is unavailable right now.',
         );
       }
     } finally {
@@ -257,7 +257,7 @@ class _CustomerServiceChatScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'IBOW',
+                    'Lesly',
                     style: TextStyle(
                       fontFamily: 'TT Fors',
                       fontSize: ResponsiveUtils.fontSize(context, 18),
@@ -281,7 +281,7 @@ class _CustomerServiceChatScreenState
                       ],
                       Text(
                         chatState.isConfigured
-                            ? 'LeSgo AI · Online'
+                            ? 'Your LeSgo assistant · Online'
                             : (kDebugMode ? 'Setup required' : 'Live support'),
                         style: TextStyle(
                           fontFamily: 'TT Fors',
@@ -651,7 +651,7 @@ class _CustomerServiceChatScreenState
           ),
           const SizedBox(height: 4),
           Text(
-            'Hi, I’m IBOW!',
+            'Hi, I’m Lesly!',
             style: TextStyle(
               fontFamily: 'TT Fors',
               fontSize: ResponsiveUtils.fontSize(context, 24),
@@ -758,7 +758,7 @@ class _CustomerServiceChatScreenState
                   onSubmitted: (_) => _send(),
                   style: ChatType.body(context),
                   decoration: InputDecoration(
-                    hintText: 'Message IBOW…',
+                    hintText: 'Message Lesly…',
                     hintStyle: ChatType.body(
                       context,
                       color: AppColors.foreground(

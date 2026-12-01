@@ -375,7 +375,7 @@ class _IbowCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Meet IBOW',
+                            'Meet Lesly',
                             style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w800,
@@ -384,7 +384,7 @@ class _IbowCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Our AI helper. Ask about orders, cancel or reorder, check your LesPay. Tap to chat, or poke IBOW to say hi.',
+                            'Our AI helper. Ask about orders, cancel or reorder, check your LesPay. Tap to chat, or just say "Lesly" anywhere in the app.',
                             style: TextStyle(
                               fontSize: 12,
                               height: 1.4,

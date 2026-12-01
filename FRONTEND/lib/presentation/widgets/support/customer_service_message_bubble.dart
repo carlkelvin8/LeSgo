@@ -186,8 +186,8 @@ class CustomerServiceMessageBubble extends StatelessWidget {
                     if (!isUser && onToggleSpeech != null)
                       IconButton(
                         tooltip: isPlayingSpeech
-                            ? 'Stop Ibow speech'
-                            : 'Read Ibow reply aloud',
+                            ? 'Stop Lesly speech'
+                            : 'Read Lesly reply aloud',
                         iconSize: 18,
                         onPressed: onToggleSpeech,
                         icon: Icon(
@@ -246,7 +246,7 @@ class CustomerServiceMessageBubble extends StatelessWidget {
   }
 }
 
-/// A confirm card for something IBOW can do. The customer must tap the
+/// A confirm card for something Lesly can do. The customer must tap the
 /// button; nothing runs on its own.
 class _ActionCard extends StatelessWidget {
   const _ActionCard({

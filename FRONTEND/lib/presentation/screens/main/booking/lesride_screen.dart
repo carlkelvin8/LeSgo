@@ -5,6 +5,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../widgets/widgets.dart';
 import '../../../provider/main/booking/lesride_location_provider.dart';
 import '../../../provider/main/booking/lesride_provider.dart';
+import '../../../../core/services/lesly/lesly_booking_bus.dart';
 
 class LesrideScreen extends ConsumerStatefulWidget {
   const LesrideScreen({super.key});
@@ -18,6 +19,24 @@ class _LesrideScreenState extends ConsumerState<LesrideScreen> {
       DraggableScrollableController();
   LesrideNotifier? _notifier;
 
+  /// Lets Lesly press Book when the customer says "book now".
+  late final LeslyBookingTarget _leslyTarget = LeslyBookingTarget(
+    service: 'LesRide',
+    book: () async {
+      if (mounted) await ref.read(lesrideProvider.notifier).handleBook(context);
+    },
+    readiness: () {
+      final loc = ref.read(lesrideLocationProvider);
+      final ride = ref.read(lesrideProvider);
+      if (loc.distanceInKm == null || loc.distanceInKm! <= 0) {
+        return 'Pin your pickup and drop-off first, then say "book now".';
+      }
+      if (ride.isLoadingFare) return 'The fare is still loading. Try again in a moment.';
+      if (ride.isBooking) return 'Already booking it.';
+      return null;
+    },
+  );
+
   @override
   void initState() {
     super.initState();
@@ -25,12 +44,14 @@ class _LesrideScreenState extends ConsumerState<LesrideScreen> {
       if (mounted) {
         _notifier = ref.read(lesrideProvider.notifier);
         _notifier?.initialize();
+        LeslyBookingBus.instance.register(_leslyTarget);
       }
     });
   }
 
   @override
   void dispose() {
+    LeslyBookingBus.instance.unregister(_leslyTarget);
     _sheetController.dispose();
     _notifier?.cleanup();
     super.dispose();

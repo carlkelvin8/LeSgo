@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 import '../../data/data_source/dto/order/order_dto.dart';
 import '../../data/data_source/order_remote_datasource.dart';
+import '../../data/data_source/dto/support/support_dto.dart';
+import '../../data/data_source/support_remote_datasource.dart';
 import '../../data/data_source/wallet_remote_datasource.dart';
 import '../../domain/entities/support/ibow_expression.dart';
 import '../constants/routers/booking/booking_routes.dart';
@@ -14,11 +16,15 @@ import '../utils/money.dart';
 import '../utils/order_cancel_utils.dart';
 import '../utils/order_progress.dart';
 import '../utils/order_service_labels.dart';
+import 'lesly/lesly_booking_bus.dart';
+import 'lesly/lesly_wake_word.dart';
 
-enum AgentActionKind { cancelOrder, reorder }
+enum AgentActionKind { cancelOrder, reorder, bookNow, report }
 
-/// Something IBOW can do for the customer, but only after they tap its
-/// button. The model can *propose* an action; it never runs one on its own.
+/// Something Lesly can do for the customer, but only after they confirm it
+/// (a tap, or "yes" by voice). The model can *propose* an action; it never
+/// runs one on its own. [autoRun] actions are the exception: the customer's
+/// own words were the confirmation (they said "book now" on a booking screen).
 class AgentAction {
   AgentAction({
     required this.id,
@@ -26,7 +32,11 @@ class AgentAction {
     required this.label,
     required this.detail,
     required Future<String> Function() run,
+    this.autoRun = false,
   }) : _run = run;
+
+  /// Run straight away: the customer explicitly asked for exactly this.
+  final bool autoRun;
 
   final String id;
   final AgentActionKind kind;
@@ -63,7 +73,7 @@ class AgentReply {
   final List<AgentLink> links;
 }
 
-/// The things IBOW can look up and do, backed by the same authenticated API
+/// The things Lesly can look up and do, backed by the same authenticated API
 /// the rest of the app uses. Orders are exposed to the model only as short
 /// references ("o1", "o2") that live on this device for the conversation, so
 /// real database ids never appear in the chat or in what the model sees.
@@ -71,11 +81,19 @@ class ChatAgentTools {
   ChatAgentTools({
     OrderRemoteDataSource? orders,
     WalletRemoteDataSource? wallet,
+    SupportRemoteDataSource? support,
+    LeslyBookingBus? bookingBus,
   }) : _ordersOverride = orders,
-       _walletOverride = wallet;
+       _walletOverride = wallet,
+       _supportOverride = support,
+       _bus = bookingBus ?? LeslyBookingBus.instance;
 
   final OrderRemoteDataSource? _ordersOverride;
   final WalletRemoteDataSource? _walletOverride;
+  final SupportRemoteDataSource? _supportOverride;
+  final LeslyBookingBus _bus;
+  SupportRemoteDataSource get _support =>
+      _supportOverride ?? getIt<SupportRemoteDataSource>();
   OrderRemoteDataSource get _orders =>
       _ordersOverride ?? getIt<OrderRemoteDataSource>();
   WalletRemoteDataSource get _wallet =>
@@ -186,6 +204,94 @@ class ChatAgentTools {
     return {'balance_php': wallet.balance, 'currency': wallet.currency};
   }
 
+  Future<Map<String, Object?>> getWalletTransactions({int limit = 5}) async {
+    final list = await _wallet.getMyTransactions();
+    final picked = list.take(limit.clamp(1, 10));
+    suggestOpenScreen('transactions');
+    return {
+      'count': picked.length,
+      'transactions': [
+        for (final t in picked)
+          {
+            'type': t.type,
+            'amount_php': t.amount,
+            if (t.description != null) 'description': t.description,
+            if (t.status != null) 'status': t.status,
+            if (DateTime.tryParse(t.createdAt) != null)
+              'date': DateFormat('MMM d, h:mm a')
+                  .format(DateTime.parse(t.createdAt).toLocal()),
+          },
+      ],
+    };
+  }
+
+  static const _bookingScreens = {
+    'ride': 'LesRide',
+    'delivery': 'LesGo',
+    'transport': 'LesTransport',
+    'food': 'LesEat',
+    'shop': 'LesBuy',
+  };
+
+  /// Opens a booking screen. The customer pins the addresses (or picks the
+  /// food/items) there; Lesly never enters an address.
+  Map<String, Object?> startBooking(String service) {
+    final name = _bookingScreens[service];
+    if (name == null) return {'error': 'Unknown service.'};
+    suggestOpenScreen(service);
+    final pinFlow = service == 'ride' || service == 'delivery' || service == 'transport';
+    return {
+      'ok': true,
+      'opened': name,
+      'note': pinFlow
+          ? 'The $name screen is opening. Ask the customer to pin pickup and drop-off and check the fare, then say "book now".'
+          : 'The $name screen is opening. Ask the customer to choose what they want and check out there.',
+    };
+  }
+
+  /// The customer said "book now": press Book on the open booking screen.
+  Map<String, Object?> confirmBooking() {
+    final target = _bus.active;
+    if (target == null) {
+      return {
+        'error':
+            'No booking screen is open. Use start_booking first, then the customer pins the addresses.',
+      };
+    }
+    final missing = target.readiness?.call();
+    if (missing != null) return {'error': missing};
+    _actions.add(_bookNowAction(target));
+    return {
+      'status': 'booking_placed_by_customer_request',
+      'note': 'The Book button of ${target.service} is being pressed now. Say you are booking it.',
+    };
+  }
+
+  static const _reportCategories = [
+    'order_issue', 'payment_issue', 'driver_complaint', 'app_bug',
+    'refund_request', 'account_issue', 'general_inquiry', 'other',
+  ];
+
+  /// Offers to file a support report. Nothing is sent until they confirm.
+  Map<String, Object?> requestReport({
+    required String subject,
+    required String description,
+    String category = 'general_inquiry',
+  }) {
+    if (subject.trim().isEmpty || description.trim().isEmpty) {
+      return {'error': 'Ask the customer what happened first.'};
+    }
+    _actions.add(_reportAction(
+      subject.trim(),
+      description.trim(),
+      _reportCategories.contains(category) ? category : 'other',
+    ));
+    return {
+      'status': 'awaiting_user_confirmation',
+      'note': 'A Send report button was shown. Ask the customer to confirm. Do not say it is sent yet.',
+    };
+  }
+
   Map<String, Object?> requestCancelOrder(String ref, {String? reason}) {
     final order = _byRef[ref];
     if (order == null) {
@@ -218,7 +324,7 @@ class ChatAgentTools {
     };
   }
 
-  static const _screens = {
+  static const Map<String, AgentLink> _screens = {
     'ride': AgentLink('Open LesRide', BookingRoutes.lesride),
     'delivery': AgentLink('Open LesGo', BookingRoutes.lesgo),
     'food': AgentLink('Open LesEat', BookingRoutes.leseat),
@@ -262,6 +368,20 @@ class ChatAgentTools {
           );
         case 'get_wallet_balance':
           return await getWalletBalance();
+        case 'get_wallet_transactions':
+          return await getWalletTransactions(
+            limit: (args['limit'] as num?)?.toInt() ?? 5,
+          );
+        case 'start_booking':
+          return startBooking('${args['service'] ?? ''}');
+        case 'confirm_booking':
+          return confirmBooking();
+        case 'request_report':
+          return requestReport(
+            subject: '${args['subject'] ?? ''}',
+            description: '${args['description'] ?? ''}',
+            category: '${args['category'] ?? 'general_inquiry'}',
+          );
         case 'request_cancel_order':
           return requestCancelOrder(
             '${args['order_ref'] ?? ''}',
@@ -300,7 +420,7 @@ class ChatAgentTools {
         final res = await _orders.cancelOrder(
           order.id,
           (reason == null || reason.trim().isEmpty)
-              ? 'Cancelled by customer via IBOW'
+              ? 'Cancelled by customer via Lesly'
               : reason.trim(),
         );
         if (!res.success) throw Exception('Cancel failed');
@@ -325,6 +445,51 @@ class ChatAgentTools {
         final res = await _orders.reorderOrder(order.id);
         if (!res.success) throw Exception('Reorder failed');
         return 'Placed! Your $service order is on its way to being confirmed.';
+      },
+    );
+  }
+
+  AgentAction? bookNowActionIfReady() {
+    final target = _bus.active;
+    if (target == null || target.readiness?.call() != null) return null;
+    return _bookNowAction(target);
+  }
+
+  AgentAction _bookNowAction(LeslyBookingTarget target) {
+    return AgentAction(
+      id: 'book-${target.service}-${DateTime.now().millisecondsSinceEpoch}',
+      kind: AgentActionKind.bookNow,
+      label: 'Book now',
+      detail: 'Book this ${target.service} with the details on screen.',
+      autoRun: true,
+      run: () async {
+        await target.book();
+        return 'Booking your ${target.service} now. Follow the screen for payment or rider search.';
+      },
+    );
+  }
+
+  AgentAction reportActionFor(String description) => _reportAction(
+    'Report from Lesly',
+    description,
+    'general_inquiry',
+  );
+
+  AgentAction _reportAction(String subject, String description, String category) {
+    return AgentAction(
+      id: 'report-${DateTime.now().millisecondsSinceEpoch}',
+      kind: AgentActionKind.report,
+      label: 'Send report',
+      detail: 'Send this to LeSgo support: "$subject"',
+      run: () async {
+        await _support.createTicket(
+          CreateTicketDto(
+            subject: subject.length > 120 ? '${subject.substring(0, 117)}...' : subject,
+            description: description,
+            category: category,
+          ),
+        );
+        return 'Sent. Our support team will reply in Support Tickets.';
       },
     );
   }
@@ -354,6 +519,51 @@ class ChatAgentTools {
           'get_wallet_balance',
           "Get the customer's LesPay wallet balance in pesos.",
           Schema.object(properties: {}),
+        ),
+        FunctionDeclaration(
+          'get_wallet_transactions',
+          "List the customer's latest LesPay transactions (top-ups, payments, refunds).",
+          Schema.object(
+            properties: {
+              'limit': Schema.integer(
+                description: 'How many, 1 to 10. Default 5.',
+              ),
+            },
+          ),
+        ),
+        FunctionDeclaration(
+          'start_booking',
+          'Open a booking screen for a new order. The customer pins addresses or picks items there; never ask them to say an address.',
+          Schema.object(
+            properties: {
+              'service': Schema.enumString(
+                enumValues: _bookingScreens.keys.toList(),
+                description:
+                    'ride = LesRide, delivery = LesGo parcel, transport = LesTransport cargo, food = LesEat, shop = LesBuy.',
+              ),
+            },
+            requiredProperties: ['service'],
+          ),
+        ),
+        FunctionDeclaration(
+          'confirm_booking',
+          'Press Book on the booking screen that is open. Call ONLY when the customer explicitly says to book now (e.g. "book now", "i-book na").',
+          Schema.object(properties: {}),
+        ),
+        FunctionDeclaration(
+          'request_report',
+          'Offer to send a report or complaint to LeSgo support. Shows a Send report button; nothing is sent until the customer confirms.',
+          Schema.object(
+            properties: {
+              'subject': Schema.string(description: 'Short title, under 80 characters.'),
+              'description': Schema.string(description: "What happened, in the customer's words."),
+              'category': Schema.enumString(
+                enumValues: _reportCategories,
+                description: 'Best matching category.',
+              ),
+            },
+            requiredProperties: ['subject', 'description'],
+          ),
         ),
         FunctionDeclaration(
           'request_cancel_order',
@@ -401,7 +611,7 @@ class ChatAgentTools {
 }
 
 /// Understands the common requests without any cloud model, using the same
-/// tools. This is what keeps IBOW useful when the AI key is missing or
+/// tools. This is what keeps Lesly useful when the AI key is missing or
 /// rate limited, and it makes the actions fully predictable.
 class ChatAgent {
   ChatAgent([ChatAgentTools? tools]) : tools = tools ?? ChatAgentTools();
@@ -430,6 +640,18 @@ class ChatAgent {
   Future<AgentReply?> handle(String message) async {
     final t = message.toLowerCase().trim();
     try {
+      if (LeslyBookNow.matches(t)) return _bookNow();
+      if (_has(t, [
+        'transaction',
+        'transactions',
+        'lespay history',
+        'wallet history',
+        'top-up history',
+        'top up history',
+        'mga bayad',
+      ])) {
+        return await _transactions();
+      }
       if (_has(t, ['cancel', 'kansel', 'ikansela'])) return await _cancel();
       if (_has(t, [
         'order again',
@@ -506,6 +728,42 @@ class ChatAgent {
       );
     }
     return null;
+  }
+
+  AgentReply _bookNow() {
+    final action = tools.bookNowActionIfReady();
+    if (action == null) {
+      final target = LeslyBookingBus.instance.active;
+      final missing = target?.readiness?.call();
+      return AgentReply(
+        missing ??
+            'Open a booking first. Tell me what you need, like "book a ride" or "send a parcel", then pin the addresses and say "book now".',
+        mood: IbowExpression.neutral,
+      );
+    }
+    return AgentReply(
+      'Booking it now.',
+      mood: IbowExpression.happy,
+      actions: [action],
+    );
+  }
+
+  Future<AgentReply> _transactions() async {
+    final result = await tools.getWalletTransactions(limit: 3);
+    final list = (result['transactions'] as List).cast<Map<String, Object?>>();
+    final links = tools.takeSideEffects().links;
+    if (list.isEmpty) {
+      return AgentReply('You have no LesPay transactions yet.', links: links);
+    }
+    final lines = [
+      for (final t in list)
+        '• ${t['type'] == 'credit' ? '+' : '-'}${Money.format((t['amount_php'] as num).toDouble())} ${t['description'] ?? ''}'.trimRight(),
+    ];
+    return AgentReply(
+      'Your latest LesPay transactions:\n${lines.join('\n')}',
+      mood: IbowExpression.happy,
+      links: links,
+    );
   }
 
   Future<AgentReply> _track() async {
@@ -645,10 +903,15 @@ class ChatAgent {
           ? ['ride', 'delivery', 'food', 'shop', 'transport']
           : screens,
     );
+    final links = tools.takeSideEffects().links;
     return AgentReply(
-      'Choose a service below to enter your order details. You can review the price and payment before placing the order.',
+      screens.length != 1
+          ? 'Which service do you need? Pick one below.'
+          : (screens.first == 'food' || screens.first == 'shop')
+          ? 'Opening it now. Pick what you want, then check out when ready.'
+          : 'Opening it now. Pin your pickup and drop-off, check the fare, then say "book now".',
       mood: IbowExpression.happy,
-      links: tools.takeSideEffects().links,
+      links: links,
     );
   }
 }

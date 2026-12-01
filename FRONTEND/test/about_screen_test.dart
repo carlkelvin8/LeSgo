@@ -35,7 +35,7 @@ void main() {
   testWidgets('keeps to a few plain sections', (tester) async {
     await _pump(tester, 390, 1.0);
     expect(find.text('Everyday life.\nA little easier.'), findsOneWidget);
-    expect(find.text('Meet IBOW'), findsOneWidget);
+    expect(find.text('Meet Lesly'), findsOneWidget);
     // The old marketing sections are gone.
     expect(find.text('WHAT WE DO'), findsNothing);
     expect(find.text('HOW IT WORKS'), findsNothing);

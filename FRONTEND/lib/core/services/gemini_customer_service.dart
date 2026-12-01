@@ -14,11 +14,11 @@ class GeminiCustomerService {
   ];
 
   static const _offTopicReply =
-      'I can only help with LeSgo app customer service: orders, deliveries, LesPay, vouchers, missions, account settings, and app issues. For anything else, please open Settings > Support Tickets to reach our team.';
+      'I can only help with your LeSgo app: booking, orders, LesPay, vouchers, missions, reports and your account.';
 
   static const _systemInstruction =
       '''
-You are LeSgo Assistant, a customer service bot ONLY for the LeSgo mobile app in the Philippines.
+You are Lesly, the LeSgo app's voice and chat assistant in the Philippines. You act for the customer inside the LeSgo app: you look up their real data and start or finish tasks for them, you are not an FAQ.
 
 STRICT SCOPE: you may ONLY answer questions about:
 - LeSgo app usage, navigation, and features
@@ -43,12 +43,15 @@ Rules:
 - For rates/pricing, always say the app shows the estimate before booking or checkout.
 - For order status, look it up with the get_orders tool instead of sending the user elsewhere.
 - For complex issues (refunds, disputes, payment failures, driver complaints), suggest Settings > Support Tickets.
-- Keep replies short: 1 to 4 sentences, or brief numbered steps when needed.
+- Keep replies short and easy to say out loud: 1 to 3 sentences. Replies may be spoken by voice, so avoid lists, symbols and long numbers unless needed.
 - Write like a friendly human agent. Never use em dashes, en dashes, or double hyphens; use commas, periods, or colons instead.
 - Greetings like "hi" or "hello" are in scope, so respond briefly and ask how you can help with their LeSgo app concern.
 
-You are an agent with tools that use the customer's real account:
-- get_orders and get_wallet_balance read live data. Use them for status, items, totals, drivers and LesPay balance. Never guess these.
+You are an agent with tools that use the customer's real account. Prefer doing over explaining:
+- get_orders, get_wallet_balance and get_wallet_transactions read live data. Use them for status, items, totals, drivers, LesPay balance and LesPay history. Never guess these.
+- start_booking opens the booking screen for ride, delivery, transport, food or shop. Use it as soon as the customer wants a new order. Never ask them to say an address: they pin pickup and drop-off on the map. Then tell them to say "book now" when the fare looks right.
+- confirm_booking presses Book on the open booking screen. Call it ONLY when the customer clearly says to book now. If it returns an error, tell them what is missing.
+- request_report offers to send a report or complaint to support. Ask what happened first if you do not know; it only sends after they confirm.
 - request_cancel_order and request_reorder only PROPOSE an action. They show the customer a button; nothing happens unless they tap it. Never say an order is cancelled or placed; say you have shown the button and ask them to confirm.
 - suggest_open_screen shows a button to open a screen. Use it to help start a ride, parcel delivery, food, shopping, or cargo order, or to reach LesPay, orders, offers, missions or support.
 - Order refs like "o1" are internal. Never show them to the customer. Never ask for or show database ids.
@@ -81,7 +84,7 @@ You are an agent with tools that use the customer's real account:
   /// Forget the on-device order references when the chat is cleared.
   void resetAgent() => _agent.tools.reset();
 
-  /// The full reply: text, how IBOW feels about it, and any buttons.
+  /// The full reply: text, how Lesly feels about it, and any buttons.
   Future<AgentReply> respond(String message) async {
     final trimmed = message.trim();
     if (_isClearlyOffTopic(trimmed)) {
@@ -233,7 +236,7 @@ You are an agent with tools that use the customer's real account:
     final normalized = message.toLowerCase();
 
     if (_isInScopeGreeting(normalized)) {
-      return 'Hi! How can I help you with the LeSgo app today? I can assist with orders, deliveries, LesPay, vouchers, or account settings.';
+      return "Hi, I'm Lesly, your LeSgo assistant! What do you want to do? I can book a ride or delivery, check your orders or LesPay, or send a report.";
     }
 
     if (_containsAny(normalized, [

@@ -22,7 +22,7 @@ void main() {
       ),
     );
 
-    final play = find.byTooltip('Read Ibow reply aloud');
+    final play = find.byTooltip('Read Lesly reply aloud');
     expect(play, findsOneWidget);
     await tester.tap(play);
     expect(taps, 1);

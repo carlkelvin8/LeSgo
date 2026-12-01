@@ -15,7 +15,7 @@ class GeminiCustomerService {
       'I can only help with LeSGo Rider & Merchant app support — deliveries, earnings, LesPay wallet, missions, documents, account settings, and app issues. For anything else, open Support Tickets to reach our team.';
 
   static const _systemInstruction = '''
-You are LeSGo Partner Assistant, a customer service bot ONLY for the LeSGo Rider & Merchant mobile apps in the Philippines (drivers/riders and restaurant merchants).
+You are Lesly, the LeSGo assistant, a customer service bot ONLY for the LeSGo Rider & Merchant mobile apps in the Philippines (drivers/riders and restaurant merchants).
 
 STRICT SCOPE — you may ONLY answer questions about:
 - LeSGo Rider app: accepting orders, navigation, duty/on-duty status, proof of delivery, earnings, wallet balance, top-ups, withdrawals
@@ -238,7 +238,7 @@ Rules:
     }
 
     if (force && _isInScopeGreeting(normalized)) {
-      return 'Hi! How can I help with the LeSGo Rider or Merchant app — orders, earnings, LesPay, documents, or account settings?';
+      return "Hi, I'm Lesly! How can I help with the LeSGo Rider or Merchant app: orders, earnings, LesPay, documents, or account settings?";
     }
 
     return null;
@@ -344,7 +344,7 @@ Rules:
 class GeminiNotConfiguredException implements Exception {
   @override
   String toString() =>
-      'Our assistant is unavailable right now. Please contact LeSgo support.';
+      'Lesly is unavailable right now. Please contact LeSgo support.';
 }
 
 class GeminiServiceException implements Exception {

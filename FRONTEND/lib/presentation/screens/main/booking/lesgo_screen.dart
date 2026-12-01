@@ -5,6 +5,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../widgets/widgets.dart';
 import '../../../provider/main/booking/lesgo_location_provider.dart';
 import '../../../provider/main/booking/lesgo_provider.dart';
+import '../../../../core/services/lesly/lesly_booking_bus.dart';
 
 class LesgoScreen extends ConsumerStatefulWidget {
   const LesgoScreen({super.key});
@@ -56,12 +57,34 @@ class _LesgoScreenState extends ConsumerState<LesgoScreen> {
       if (mounted) {
         _notifier = ref.read(lesgoProvider.notifier);
         _notifier?.initialize();
+        LeslyBookingBus.instance.register(_leslyTarget);
       }
     });
   }
 
+  /// Lets Lesly press Book when the customer says "book now".
+  late final LeslyBookingTarget _leslyTarget = LeslyBookingTarget(
+    service: 'LesGo delivery',
+    book: () async {
+      if (mounted) await ref.read(lesgoProvider.notifier).handleBook(context);
+    },
+    readiness: () {
+      final loc = ref.read(lesgoLocationProvider);
+      final go = ref.read(lesgoProvider);
+      if (loc.distanceInKm == null || loc.distanceInKm! <= 0) {
+        return 'Pin your pickup and drop-off first, then say "book now".';
+      }
+      if (go.isLoadingFare || loc.isLoadingRoute) {
+        return 'The fare is still loading. Try again in a moment.';
+      }
+      if (go.isBooking) return 'Already booking it.';
+      return null;
+    },
+  );
+
   @override
   void dispose() {
+    LeslyBookingBus.instance.unregister(_leslyTarget);
     _sheetController.dispose();
     _itemLocationController.dispose();
     _itemWeightController.dispose();

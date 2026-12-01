@@ -22,6 +22,7 @@ import 'core/utils/app_localization.dart';
 import 'core/utils/map_pins.dart';
 import 'presentation/provider/theme_provider.dart';
 import 'presentation/widgets/common/offline_banner.dart';
+import 'presentation/widgets/lesly/lesly_overlay.dart';
 
 AnalyticsRouteObserver? _analyticsRouteObserver;
 
@@ -156,6 +157,7 @@ class LesgoApp extends ConsumerWidget {
       navigatorKey: AppRouter.navigatorKey,
       navigatorObservers: [
         if (_analyticsRouteObserver != null) _analyticsRouteObserver!,
+        LeslyRouteObserver.instance,
       ],
       title: 'LeSgo',
       debugShowCheckedModeBanner: false,
@@ -196,6 +198,8 @@ class LesgoApp extends ConsumerWidget {
             child: Stack(
               children: [
                 if (child != null) child,
+                // Lesly floats over every signed-in screen.
+                const Positioned.fill(child: LeslyHost()),
                 const Positioned(
                   top: 0,
                   left: 0,

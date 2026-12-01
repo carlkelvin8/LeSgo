@@ -8,7 +8,7 @@ void main() {
     test('answers greetings without requiring the remote model', () async {
       final reply = await service.sendMessage('hi');
 
-      expect(reply, contains('How can I help'));
+      expect(reply, contains('What do you want to do'));
       expect(reply, contains('LeSgo'));
     });
 

@@ -6,6 +6,7 @@ import '../../../provider/main/booking/lestransport_provider.dart';
 import '../../../provider/main/booking/controller/lestransport.controller.notifier.dart';
 import '../../../../core/utils/responsive_utils.dart';
 import '../../../../core/utils/snackbar_utils.dart';
+import '../../../../core/services/lesly/lesly_booking_bus.dart';
 
 class LesportScreen extends ConsumerStatefulWidget {
   const LesportScreen({super.key});
@@ -17,10 +18,22 @@ class LesportScreen extends ConsumerStatefulWidget {
 class _LesportScreenState extends ConsumerState<LesportScreen> {
   late final LestransportControllers _controllers;
 
+  /// Lets Lesly press Book when the customer says "book now".
+  late final LeslyBookingTarget _leslyTarget = LeslyBookingTarget(
+    service: 'LesTransport',
+    book: _handleBooking,
+    readiness: () => ref.read(lestransportProvider).isLoading
+        ? 'Already booking it.'
+        : null,
+  );
+
   @override
   void initState() {
     super.initState();
     _controllers = LestransportControllers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) LeslyBookingBus.instance.register(_leslyTarget);
+    });
 
     _controllers.nameController.addListener(() {
       ref
@@ -46,6 +59,7 @@ class _LesportScreenState extends ConsumerState<LesportScreen> {
 
   @override
   void dispose() {
+    LeslyBookingBus.instance.unregister(_leslyTarget);
     _controllers.dispose();
     super.dispose();
   }
