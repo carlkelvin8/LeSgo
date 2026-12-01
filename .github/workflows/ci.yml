@@ -57,8 +57,10 @@ jobs:
       - run: flutter test --exclude-tags golden
 
   rider-goldens:
-    name: Rider/Merchant golden images (non-blocking until goldens are refreshed on this SDK)
-    runs-on: ubuntu-latest
+    # The committed goldens were generated on macOS. Text rasterizes differently on Windows/Linux, so
+    # the same 2-3% diff appears on every Flutter version there; compare on the platform that made them.
+    name: Rider/Merchant golden images (macOS; non-blocking until confirmed green once)
+    runs-on: macos-latest
     continue-on-error: true
     defaults:
       run:
