@@ -281,7 +281,7 @@ class OrderRulesRegressionTest extends TestCase
         // No rider assigned: Basic tier platform cut (30%).
         $this->assertSame(150.0, RiderCommissionService::resolveShippingFee($order));
         $this->assertSame(45.0, RiderCommissionService::resolveShippingFee($order, 150.0));
-        $this->assertSame(10.0, RiderCommissionService::resolveShippingFee($order, 20.0), 'minimum hold is PHP 10');
+        $this->assertSame(6.0, RiderCommissionService::resolveShippingFee($order, 20.0), 'no minimum: exactly the plan cut');
     }
 
     // ------------------------------- 4b. online-paid orders are paid out
@@ -355,6 +355,52 @@ class OrderRulesRegressionTest extends TestCase
             $this->setStatus($rider, $order, ['status' => 'accepted'])->assertOk();
             $this->assertSame($expected, $this->balance($rider), "{$tier} tier hold");
         }
+    }
+
+    public function test_short_trip_split_is_exactly_the_plan_percentage_for_every_tier(): void
+    {
+        // PHP 40 fare: rider keeps 70/80/90 %, LesGo takes 30/20/10 % (no PHP 10 floor).
+        foreach (['basic' => [28.0, 12.0], 'advance' => [32.0, 8.0], 'pro' => [36.0, 4.0]] as $tier => [$riderShare, $lesgoShare]) {
+            [$rider, $profile] = $this->rider(1000.0);
+            $profile->update(['package_tier' => $tier]);
+            $order = $this->order(['estimated_fare' => 40, 'actual_fare' => 40]);
+
+            $this->setStatus($rider, $order, ['status' => 'accepted'])->assertOk();
+            $this->assertSame(1000.0 - $lesgoShare, $this->balance($rider), "{$tier}: hold is LesGo's share only");
+
+            $order->update(['status' => 'picked_up', 'proof_images' => ['proofs/delivery.jpg']]);
+            $this->setStatus($rider, $order, ['status' => 'completed'])->assertOk();
+
+            $fresh = $order->fresh();
+            $this->assertEquals($riderShare, (float) $fresh->driver_share, "{$tier} rider share");
+            $this->assertEquals($lesgoShare, (float) $fresh->platform_share, "{$tier} LesGo share");
+            $this->assertSame(1000.0 - $lesgoShare, $this->balance($rider), "{$tier}: wallet paid exactly LesGo's share");
+        }
+    }
+
+    public function test_admin_configured_plan_rate_drives_the_split(): void
+    {
+        RiderCommissionService::setConfiguredRate('basic', 0.75);
+        [$rider] = $this->rider(1000.0);
+        $order = $this->order(['estimated_fare' => 200, 'actual_fare' => 200]);
+
+        $this->setStatus($rider, $order, ['status' => 'accepted'])->assertOk();
+        $this->assertSame(950.0, $this->balance($rider), 'LesGo takes 25% when Basic is set to 75%');
+
+        $order->update(['status' => 'picked_up', 'proof_images' => ['proofs/delivery.jpg']]);
+        $this->setStatus($rider, $order, ['status' => 'completed'])->assertOk();
+        $this->assertEquals(150.0, (float) $order->fresh()->driver_share);
+        $this->assertEquals(50.0, (float) $order->fresh()->platform_share);
+    }
+
+    public function test_employee_riders_pay_no_platform_cut(): void
+    {
+        [$rider, $profile] = $this->rider(1000.0);
+        $profile->update(['package_tier' => 'employee']);
+        $order = $this->order(['estimated_fare' => 100, 'actual_fare' => 100]);
+
+        $this->setStatus($rider, $order, ['status' => 'accepted'])->assertOk();
+        $this->assertSame(1000.0, $this->balance($rider));
     }
 
     public function test_reported_distance_cannot_be_shorter_than_the_straight_line(): void

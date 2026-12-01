@@ -73,13 +73,24 @@ class AppleSignInTest extends TestCase
         ])->assertNotFound()->assertJsonPath('error_code', 'APPLE_ACCOUNT_NOT_FOUND');
         $this->assertDatabaseMissing('users', ['email' => 'apple.user@example.com']);
 
-        $this->postJson('/api/v1/auth/apple', [
+        $signup = [
             'id_token' => $this->appleToken(), 'nonce' => self::NONCE,
             'auth_mode' => 'signup', 'full_name' => 'Apple Person',
+        ];
+        $this->postJson('/api/v1/auth/apple', $signup)
+            ->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+        $this->assertDatabaseMissing('users', ['email' => 'apple.user@example.com']);
+
+        $this->postJson('/api/v1/auth/apple', $signup + [
+            'phone_number' => '+639171234570',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234570'),
         ])->assertOk()->assertJsonPath('is_new_user', true);
         $this->assertDatabaseHas('users', [
             'email' => 'apple.user@example.com', 'apple_id' => 'apple-subject-1', 'role' => 'customer',
         ]);
+        $user = User::whereEmail('apple.user@example.com')->sole();
+        $this->assertSame('+639171234570', $user->phone_number);
+        $this->assertNotNull($user->phone_verified_at);
     }
 
     public function test_second_login_matches_by_apple_id_even_if_email_is_a_private_relay(): void

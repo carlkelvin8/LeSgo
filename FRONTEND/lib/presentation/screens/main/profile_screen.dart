@@ -192,9 +192,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 email: state.email,
                 phone: state.phone,
                 birthdate: state.birthdate,
-                onImageTap: state.isUpdating
-                    ? null
-                    : () => _controllers.showImagePicker(context, ref),
+                // The photo is the live selfie from registration; it cannot
+                // be changed in the app.
+                onImageTap: null,
                 onChangePhoneTap: state.isUpdating
                     ? null
                     : () => ChangePhoneSheet.show(context, state.phone),
@@ -280,13 +280,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         icon: Icons.person_outline_rounded,
                         title: 'Personal details',
                         subtitle: 'Edit your name and address details',
-                        onTap: () => ProfileEditSection.show(context, _controllers),
+                        onTap: () =>
+                            ProfileEditSection.show(context, _controllers),
                       ),
                       _ProfileRow(
                         icon: Icons.phone_outlined,
                         title: 'Mobile number',
                         subtitle: state.phone.isEmpty
-                            ? 'Add your mobile number'
+                            ? 'Add and verify your mobile number'
+                            : state.user?.phoneVerifiedAt == null
+                            ? 'Verify ${state.phone} by OTP'
                             : state.phone,
                         onTap: state.isUpdating
                             ? null

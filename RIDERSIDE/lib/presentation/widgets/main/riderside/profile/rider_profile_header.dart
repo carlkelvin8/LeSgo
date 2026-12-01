@@ -2,8 +2,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
-import '../../../../../core/utils/app_logger.dart';
 import '../../../../../core/utils/app_localization.dart';
 import '../../../../../core/utils/rider_commission_utils.dart';
 import '../../../../provider/auth/rider_auth_provider.dart';
@@ -19,9 +17,6 @@ class RiderProfileHeader extends ConsumerStatefulWidget {
 
 class _RiderProfileHeaderState extends ConsumerState<RiderProfileHeader>
     with TickerProviderStateMixin {
-  final ImagePicker _imagePicker = ImagePicker();
-  bool _picking = false;
-
   // Continuous bg animation
   late final AnimationController _bg = AnimationController(
     vsync: this,
@@ -67,49 +62,6 @@ class _RiderProfileHeaderState extends ConsumerState<RiderProfileHeader>
     super.dispose();
   }
 
-  Future<void> _pickAndUploadImage() async {
-    if (_picking) return;
-    HapticFeedback.mediumImpact();
-    setState(() => _picking = true);
-    final lang = ref.read(appLanguageProvider);
-    try {
-      final image = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
-      );
-      if (image == null || !mounted) return;
-      final success = await ref
-          .read(riderProfileProvider.notifier)
-          .uploadProfilePicture(image);
-      if (!mounted) return;
-      // Re-trigger bounce on success
-      if (success) _avatarBounce.forward(from: 0);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalization.translate(
-              success ? 'profile_picture_updated' : 'rp_photo_failed',
-              lang,
-            ),
-          ),
-          backgroundColor: success
-              ? const Color(0xFF22A060)
-              : Colors.red.shade700,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      );
-    } catch (error) {
-      AppLogger.error('Error picking image', error);
-    } finally {
-      if (mounted) setState(() => _picking = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(riderProfileProvider);
@@ -120,7 +72,6 @@ class _RiderProfileHeaderState extends ConsumerState<RiderProfileHeader>
         ? profile.name.trim()
         : (user?.name.trim() ?? '');
     final photo = profile.profilePictureUrl ?? user?.profilePhotoUrl;
-    final busy = _picking || profile.isUploading;
 
     return AnimatedBuilder(
       animation: Listenable.merge([_bg, _shimmer]),
@@ -162,12 +113,9 @@ class _RiderProfileHeaderState extends ConsumerState<RiderProfileHeader>
                         // Bouncy avatar
                         ScaleTransition(
                           scale: _avatarScale,
-                          child: _Avatar(
-                            photo: photo,
-                            name: name,
-                            busy: busy,
-                            onTap: busy ? null : _pickAndUploadImage,
-                          ),
+                          // The photo is the live selfie from registration and
+                          // cannot be changed in the app.
+                          child: _Avatar(photo: photo, name: name),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -293,15 +241,8 @@ class _RiderProfileHeaderState extends ConsumerState<RiderProfileHeader>
 class _Avatar extends StatefulWidget {
   final String? photo;
   final String name;
-  final bool busy;
-  final VoidCallback? onTap;
 
-  const _Avatar({
-    required this.photo,
-    required this.name,
-    required this.busy,
-    this.onTap,
-  });
+  const _Avatar({required this.photo, required this.name});
 
   @override
   State<_Avatar> createState() => _AvatarState();
@@ -334,99 +275,59 @@ class _AvatarState extends State<_Avatar> with SingleTickerProviderStateMixin {
 
     return AnimatedBuilder(
       animation: _ring,
-      builder: (_, __) => GestureDetector(
-        onTap: widget.onTap,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // Pulsing glow ring
-            Positioned(
-              top: -4,
-              left: -4,
-              right: -4,
-              bottom: -4,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(
-                      alpha: .25 + .20 * _ring.value,
-                    ),
-                    width: 2,
-                  ),
-                ),
-              ),
-            ),
-            Container(
-              width: 84,
-              height: 84,
-              padding: const EdgeInsets.all(3),
+      builder: (_, __) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Pulsing glow ring
+          Positioned(
+            top: -4,
+            left: -4,
+            right: -4,
+            bottom: -4,
+            child: Container(
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .22),
                 shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: .20),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                border: Border.all(
+                  color: Colors.white.withValues(
+                    alpha: .25 + .20 * _ring.value,
                   ),
-                ],
-              ),
-              child: ClipOval(
-                child: ColoredBox(
-                  color: context.surf(const Color(0xFFF0E7F8)),
-                  child: widget.photo == null || widget.photo!.isEmpty
-                      ? fallback
-                      : Image.network(
-                          widget.photo!,
-                          fit: BoxFit.cover,
-                          alignment: const Alignment(0, -.65),
-                          errorBuilder: (_, __, ___) => fallback,
-                          loadingBuilder: (_, child, p) =>
-                              p == null ? child : fallback,
-                        ),
+                  width: 2,
                 ),
               ),
             ),
-            // Camera badge
-            Positioned(
-              right: -2,
-              bottom: -2,
-              child: Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: context.surf(const Color(0xFFE0F0B8)),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFF44205F),
-                    width: 2.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: .18),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+          ),
+          Container(
+            width: 84,
+            height: 84,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .22),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .20),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
-                child: widget.busy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFF44205F),
-                        ),
-                      )
-                    : Icon(
-                        Icons.camera_alt_outlined,
-                        size: 14,
-                        color: context.acc(Color(0xFF44205F)),
+              ],
+            ),
+            child: ClipOval(
+              child: ColoredBox(
+                color: context.surf(const Color(0xFFF0E7F8)),
+                child: widget.photo == null || widget.photo!.isEmpty
+                    ? fallback
+                    : Image.network(
+                        widget.photo!,
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, -.65),
+                        errorBuilder: (_, __, ___) => fallback,
+                        loadingBuilder: (_, child, p) =>
+                            p == null ? child : fallback,
                       ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

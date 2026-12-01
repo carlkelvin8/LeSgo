@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\RegistrationPhoneProof;
+use Illuminate\Validation\ValidationException;
 use App\Services\AuthenticationService;
 use App\Services\AuditLogger;
 use App\Services\TwoFactorAuthService;
@@ -36,6 +38,8 @@ class GoogleAuthController extends Controller
             'id_token'    => 'required|string',
             'device_name' => 'nullable|string|max:100',
             'auth_mode' => 'nullable|string|in:login,signup',
+            'phone_number' => 'nullable|string|max:20',
+            'phone_verification_token' => 'nullable|string|size:64',
             'two_factor_code' => ['nullable', 'string', 'regex:/^(?:\d{6}|[A-Za-z0-9]{8})$/'],
         ]);
 
@@ -57,7 +61,7 @@ class GoogleAuthController extends Controller
 
         // ── Find or create user ───────────────────────────────────────────────
         try {
-            $user = DB::transaction(function () use ($googleUser, $authMode) {
+            $user = DB::transaction(function () use ($googleUser, $authMode, $request) {
                 $columns = array_fill_keys(Schema::getColumnListing('users'), true);
                 $existingQuery = DB::table('users')->where('email', $googleUser['email']);
                 $existingRow = $existingQuery->lockForUpdate()->first();
@@ -71,9 +75,6 @@ class GoogleAuthController extends Controller
                     $updates = [];
                     if (isset($columns['google_id']) && empty($existingRow->google_id) && isset($googleUser['sub'])) {
                         $updates['google_id'] = $googleUser['sub'];
-                    }
-                    if (isset($columns['profile_photo_url']) && empty($existingRow->profile_photo_url) && isset($googleUser['picture'])) {
-                        $updates['profile_photo_url'] = $googleUser['picture'];
                     }
                     if (isset($columns['deleted_at']) && $existingRow->deleted_at !== null) {
                         $updates['deleted_at'] = null;
@@ -97,6 +98,14 @@ class GoogleAuthController extends Controller
                     return null;
                 }
 
+                $phone = RegistrationPhoneProof::consumeForPhone(
+                    $request->input('phone_number'),
+                    $request->input('phone_verification_token'),
+                );
+                if (!isset($columns['phone_number'], $columns['phone_verified_at'])) {
+                    throw new \RuntimeException('Phone verification columns are missing.');
+                }
+
                 // Use the actual deployed column list. This keeps Google signup working
                 // while older preview databases are being brought up to the latest schema.
                 $candidateAttributes = [
@@ -105,8 +114,11 @@ class GoogleAuthController extends Controller
                     'email_verified_at' => now(),
                     'password' => bcrypt(Str::random(32)),
                     'role' => 'customer',
+                    'phone_number' => $phone,
+                    'phone_verified_at' => now(),
                     'google_id' => $googleUser['sub'] ?? null,
-                    'profile_photo_url' => $googleUser['picture'] ?? null,
+                    // No Google avatar: the profile photo is the live selfie
+                    // taken in identity onboarding.
                     'referral_code' => strtoupper(Str::random(8)),
                     'points' => 0,
                     'created_at' => now(),
@@ -131,6 +143,12 @@ class GoogleAuthController extends Controller
             });
         } catch (\Illuminate\Auth\AuthenticationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 401);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Throwable $e) {
             \Log::error('Google account creation failed', [
                 'error' => $e->getMessage(),

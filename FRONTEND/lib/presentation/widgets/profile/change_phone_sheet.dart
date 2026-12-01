@@ -10,11 +10,36 @@ import '../../../core/utils/snackbar_utils.dart';
 import '../../../data/data_source/auth_remote_datasource.dart';
 import '../../provider/main/profile/profile_provider.dart';
 
+typedef VerifiedPhone = ({String number, String token});
+
 /// Bottom sheet to change the profile phone number with OTP verification.
 class ChangePhoneSheet extends ConsumerStatefulWidget {
   final String currentPhone;
 
-  const ChangePhoneSheet({super.key, required this.currentPhone});
+  final bool forSignup;
+
+  const ChangePhoneSheet({
+    super.key,
+    required this.currentPhone,
+    this.forSignup = false,
+  });
+
+  static Future<VerifiedPhone?> verifyForSignup(
+    BuildContext context, {
+    String initialPhone = '',
+  }) {
+    return showModalBottomSheet<VerifiedPhone>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface(context, Colors.white),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: ChangePhoneSheet(currentPhone: initialPhone, forSignup: true),
+      ),
+    );
+  }
 
   static Future<void> show(BuildContext context, String currentPhone) {
     return showModalBottomSheet<void>(
@@ -40,12 +65,22 @@ class ChangePhoneSheet extends ConsumerStatefulWidget {
 class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
-  bool _otpSent = false;
+  String? _sentPhone;
+  bool get _otpSent => _sentPhone != null;
   bool _isLoading = false;
 
   String? _error;
 
   String _normalizePhone(String raw) => PhoneUtils.normalizePh(raw);
+
+  @override
+  void initState() {
+    super.initState();
+    final current = _normalizePhone(widget.currentPhone);
+    if (current.startsWith('+63')) {
+      _phoneController.text = current.substring(3);
+    }
+  }
 
   @override
   void dispose() {
@@ -56,7 +91,7 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
 
   Future<void> _sendOtp() async {
     final phone = _normalizePhone(_phoneController.text);
-    if (!RegExp(r'^\+63\d{10}$').hasMatch(phone)) {
+    if (!RegExp(r'^\+639\d{9}$').hasMatch(phone)) {
       setState(() => _error = 'Enter a valid Philippine mobile number');
       return;
     }
@@ -69,7 +104,7 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
       final response = await getIt<AuthRemoteDataSource>().sendOtp(phone);
       if (!mounted) return;
       if (response.success) {
-        setState(() => _otpSent = true);
+        setState(() => _sentPhone = phone);
         SnackBarUtils.showSuccess(context, 'OTP sent to $phone');
       } else {
         setState(() {
@@ -96,10 +131,10 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
   }
 
   Future<void> _verifyAndSave() async {
-    final phone = _normalizePhone(_phoneController.text);
+    final phone = _sentPhone;
     final otp = _otpController.text.trim();
 
-    if (!_otpSent) {
+    if (phone == null) {
       setState(() => _error = 'Send OTP first');
       return;
     }
@@ -117,23 +152,37 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
         phone,
         otp,
       );
-      if (!verifyResponse.success || !(verifyResponse.verified ?? false)) {
+      if (!mounted) return;
+      final proof = verifyResponse.phoneVerificationToken;
+      if (!verifyResponse.success ||
+          verifyResponse.verified != true ||
+          proof == null ||
+          proof.isEmpty) {
         if (mounted) {
           setState(() => _error = 'Invalid OTP. Please try again.');
         }
         return;
       }
 
+      if (widget.forSignup) {
+        Navigator.pop<VerifiedPhone>(context, (number: phone, token: proof));
+        return;
+      }
+
       final updated = await ref
           .read(profileProvider.notifier)
-          .updateProfile(phone: phone);
+          .updateProfile(phone: phone, phoneVerificationToken: proof);
 
       if (!mounted) return;
       if (updated) {
         SnackBarUtils.showSuccess(context, 'Phone number updated');
         Navigator.pop(context);
       } else {
-        setState(() => _error = 'Could not update phone number');
+        setState(
+          () => _error =
+              ref.read(profileProvider).error ??
+              'Could not update phone number',
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -171,7 +220,9 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
             ),
             SizedBox(height: ResponsiveUtils.spacing(context, 16)),
             Text(
-              'Change phone number',
+              widget.forSignup
+                  ? 'Verify your mobile number'
+                  : 'Change phone number',
               style: TextStyle(
                 fontFamily: 'TT Fors',
                 fontSize: ResponsiveUtils.fontSize(context, 18),
@@ -179,18 +230,19 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
               ),
             ),
             SizedBox(height: ResponsiveUtils.spacing(context, 8)),
-            Text(
-              'Current: ${widget.currentPhone.isEmpty ? 'Not set' : widget.currentPhone}',
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: ResponsiveUtils.fontSize(context, 13),
-                color: AppColors.foreground(context, Colors.grey[600]!),
+            if (!widget.forSignup)
+              Text(
+                'Current: ${widget.currentPhone.isEmpty ? 'Not set' : widget.currentPhone}',
+                style: TextStyle(
+                  fontFamily: 'TT Fors',
+                  fontSize: ResponsiveUtils.fontSize(context, 13),
+                  color: AppColors.foreground(context, Colors.grey[600]!),
+                ),
               ),
-            ),
             SizedBox(height: ResponsiveUtils.spacing(context, 16)),
             TextField(
               controller: _phoneController,
-              readOnly: _otpSent,
+              readOnly: _otpSent || _isLoading,
               keyboardType: TextInputType.phone,
               decoration: const InputDecoration(
                 labelText: 'New phone number',
@@ -244,7 +296,11 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
                       ),
                     )
                   : Text(
-                      _otpSent ? 'Verify & Save' : 'Send OTP',
+                      _otpSent
+                          ? (widget.forSignup
+                                ? 'Verify & Continue'
+                                : 'Verify & Save')
+                          : 'Send OTP',
                       style: const TextStyle(
                         fontFamily: 'TT Fors',
                         fontWeight: FontWeight.w600,
@@ -255,6 +311,17 @@ class _ChangePhoneSheetState extends ConsumerState<ChangePhoneSheet> {
               TextButton(
                 onPressed: _isLoading ? null : _sendOtp,
                 child: const Text('Resend OTP'),
+              ),
+            if (_otpSent)
+              TextButton(
+                onPressed: _isLoading
+                    ? null
+                    : () => setState(() {
+                        _sentPhone = null;
+                        _otpController.clear();
+                        _error = null;
+                      }),
+                child: const Text('Use a different number'),
               ),
           ],
         ),

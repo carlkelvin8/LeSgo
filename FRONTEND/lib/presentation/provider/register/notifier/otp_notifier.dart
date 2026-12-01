@@ -7,9 +7,23 @@ import 'register_state.dart';
 
 mixin OtpNotifier on StateNotifier<RegisterState> {
   void updatePhoneNumber(String phoneNumber) {
+    final normalized = PhoneUtils.normalizePh(phoneNumber);
+    if (state.data.phoneNumber == normalized) return;
+
+    state = state.copyWith(
+      otpSent: false,
+      data: state.data.copyWith(
+        phoneNumber: normalized,
+        phoneVerificationToken: '',
+      ),
+    );
+  }
+
+  void useVerifiedPhone(String phoneNumber, String token) {
     state = state.copyWith(
       data: state.data.copyWith(
-        phoneNumber: PhoneUtils.normalizePh(phoneNumber),
+        phoneNumber: phoneNumber,
+        phoneVerificationToken: token,
       ),
     );
   }

@@ -63,6 +63,8 @@ class AppleAuthService {
   static Future<GoogleAuthResult> signIn(
     DioClient dioClient, {
     required String authMode,
+    String? phoneNumber,
+    String? phoneVerificationToken,
   }) async {
     if (!isSupported) {
       return GoogleAuthResult(
@@ -99,10 +101,10 @@ class AppleAuthService {
       );
     }
 
-    final fullName = [credential.givenName, credential.familyName]
-        .whereType<String>()
-        .where((part) => part.trim().isNotEmpty)
-        .join(' ');
+    final fullName = [
+      credential.givenName,
+      credential.familyName,
+    ].whereType<String>().where((part) => part.trim().isNotEmpty).join(' ');
 
     _pendingNonce = rawNonce;
     _pendingFullName = fullName.isEmpty ? null : fullName;
@@ -113,6 +115,8 @@ class AppleAuthService {
       nonce: rawNonce,
       fullName: _pendingFullName,
       authMode: authMode,
+      phoneNumber: phoneNumber,
+      phoneVerificationToken: phoneVerificationToken,
     );
   }
 
@@ -133,7 +137,8 @@ class AppleAuthService {
   }
 
   /// Fresh Apple credential for a destructive action such as account deletion.
-  static Future<AppleSensitiveCredential?> getCredentialForSensitiveAction() async {
+  static Future<AppleSensitiveCredential?>
+  getCredentialForSensitiveAction() async {
     if (!isSupported) {
       throw StateError('Sign in with Apple is not available on this device.');
     }
@@ -158,6 +163,8 @@ class AppleAuthService {
     DioClient dioClient,
     String idToken, {
     required String authMode,
+    String? phoneNumber,
+    String? phoneVerificationToken,
     String? nonce,
     String? fullName,
     String? twoFactorCode,
@@ -169,6 +176,9 @@ class AppleAuthService {
           'id_token': idToken,
           'device_name': 'mobile-app',
           'auth_mode': authMode,
+          if (phoneNumber != null) 'phone_number': phoneNumber,
+          if (phoneVerificationToken != null)
+            'phone_verification_token': phoneVerificationToken,
           if (nonce != null) 'nonce': nonce,
           if (fullName != null) 'full_name': fullName,
           if (twoFactorCode != null) 'two_factor_code': twoFactorCode,

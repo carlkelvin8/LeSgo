@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DriverProfile;
 use App\Models\Order;
 use App\Models\Partner;
 use App\Models\PartnerBranch;
@@ -163,11 +164,53 @@ class MerchantBranchTest extends TestCase
         $this->assertSame('09170000000', $order->pickup_contact_phone);
     }
 
-    public function test_branch_from_another_store_is_rejected(): void
+    public function test_reorder_keeps_the_branch_for_merchant_and_rider_pickup(): void
     {
         Queue::fake();
         $partner = $this->merchant();
         $this->branch($partner, ['is_primary' => true]);
+        $branch = $this->branch($partner, ['name' => 'Katipunan']);
+        $customer = User::factory()->create();
+        $this->actingAs($customer, 'sanctum');
+        $originalId = $this->postJson('/api/v1/orders', $this->orderPayload($partner, [
+            'partner_branch_id' => $branch->id,
+        ]))->assertCreated()->json('data.id');
+        Order::findOrFail($originalId)->update(['status' => 'completed']);
+
+        $newId = $this->postJson("/api/v1/orders/{$originalId}/reorder")
+            ->assertCreated()
+            ->assertJsonPath('data.partner_branch_id', $branch->id)
+            ->assertJsonPath('data.meta.branch.name', 'Katipunan')
+            ->json('data.id');
+
+        $this->actingAs($partner->user, 'sanctum')
+            ->getJson("/api/v1/orders?partner_branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonFragment(['id' => $newId, 'partner_branch_id' => $branch->id]);
+
+        $rider = User::factory()->driver()->create();
+        $profile = DriverProfile::factory()->create(['user_id' => $rider->id, 'status' => 'active']);
+        RegistrationFeeService::ensurePaymentRecord($rider)->update([
+            'payment_status' => 'waived', 'waived_at' => now(), 'application_status' => 'approved', 'is_active' => true,
+        ]);
+        Order::findOrFail($newId)->update(['driver_id' => $profile->id, 'status' => 'accepted']);
+        $this->actingAs($rider, 'sanctum')->getJson("/api/v1/orders/{$newId}")
+            ->assertOk()
+            ->assertJsonPath('data.partner_branch_id', $branch->id)
+            ->assertJsonPath('data.pickup_contact_name', 'Kape Co – Katipunan')
+            ->assertJsonPath('data.pickup_address', $branch->fullAddress())
+            ->assertJsonPath('data.meta.branch.name', 'Katipunan');
+
+        $branch->update(['is_open' => false]);
+        $this->actingAs($customer, 'sanctum')
+            ->postJson("/api/v1/orders/{$originalId}/reorder")
+            ->assertUnprocessable();
+    }
+
+    public function test_branch_from_another_store_is_rejected(): void
+    {
+        Queue::fake();
+        $partner = $this->merchant();
         $foreign = $this->branch($this->merchant(), ['is_primary' => true]);
         $this->actingAsRole('customer');
 

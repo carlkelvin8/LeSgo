@@ -295,6 +295,9 @@ class DriverProfileController extends Controller
                 'email'             => $data['email'],
                 'phone_number'      => $data['phone_number'],
                 'phone_verified_at' => now(),
+                // The required registration selfie also serves as the rider's DP.
+                'profile_picture'   => $documentPaths['selfie_path'] ?? null,
+                'profile_photo_url' => $documentPaths['selfie_path'] ?? null,
                 'role'              => 'driver',
                 'password'          => Hash::make($data['password']),
             ]);

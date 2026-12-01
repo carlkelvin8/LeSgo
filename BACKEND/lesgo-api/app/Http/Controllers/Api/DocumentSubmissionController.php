@@ -45,7 +45,10 @@ class DocumentSubmissionController extends Controller
             $paths = RegistrationDocumentService::storeCustomerDocuments($request);
 
             $document = DB::transaction(function () use ($user, $validated, $paths) {
-                $user->update(['profile_picture' => $paths['selfie_path']]);
+                $user->update([
+                    'profile_picture' => $paths['selfie_path'],
+                    'profile_photo_url' => $paths['selfie_path'],
+                ]);
 
                 return DocumentVerification::create([
                     'user_id' => $user->id,

@@ -27,7 +27,9 @@ class RegistrationSecurityTest extends TestCase
             'drivers_license', 'motorcycle_orcr', 'scanned_orcr', 'digital_signature']
             : ['selfie', 'valid_id', 'digital_signature', 'barangay_permit', 'mayors_permit', 'dti_permit'];
         foreach ($fields as $field) {
-            $data[$field] = UploadedFile::fake()->create($field.'.pdf', 10, 'application/pdf');
+            $data[$field] = $field === 'selfie'
+                ? UploadedFile::fake()->image('selfie.jpg')
+                : UploadedFile::fake()->create($field.'.pdf', 10, 'application/pdf');
         }
         return array_merge($data, $rider ? ['license_number' => 'N01-TEST-123']
             : ['role' => 'partner_admin', 'restaurant_name' => 'New Store']);
@@ -64,6 +66,9 @@ class RegistrationSecurityTest extends TestCase
             $response->assertJsonPath(($rider ? 'data.user' : 'user').'.registration_fee.is_active', false);
             $user = User::where('email', $data['email'])->sole();
             $this->assertNotNull($user->phone_verified_at);
+            $this->assertNotEmpty($user->profile_picture, 'Registration selfie should become the profile picture.');
+            $this->assertSame($user->getRawOriginal('profile_picture'), $user->getRawOriginal('profile_photo_url'));
+            Storage::disk('s3')->assertExists($user->getRawOriginal('profile_picture'));
             $this->assertFalse(RegistrationFeeService::canAccessOperationalFeatures($user));
             $this->assertNotNull(DB::table('registration_phone_proofs')->where('token_hash', hash('sha256', $proof))->value('consumed_at'));
             $this->assertDatabaseMissing('registration_phone_proofs', ['token_hash' => $proof]);

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,6 +156,7 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
   Future<bool> updateProfile({
     String? name,
     String? phone,
+    String? phoneVerificationToken,
     String? dateOfBirth,
     String? gender,
     String? profilePhoto,
@@ -171,6 +171,7 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
       final request = UpdateUserRequestDto(
         name: name,
         phone: phone,
+        phoneVerificationToken: phoneVerificationToken,
         dateOfBirth: dateOfBirth,
         gender: gender,
         profilePhoto: profilePhoto,

@@ -8,6 +8,7 @@ import '../network/dio_client.dart';
 import '../services/google_auth_service.dart';
 import '../utils/snackbar_utils.dart';
 import '../../presentation/provider/auth/auth_provider.dart';
+import '../../presentation/widgets/profile/change_phone_sheet.dart';
 import '../../presentation/screens/main/documents/identity_onboarding_screen.dart';
 import '../../presentation/widgets/auth/two_factor_code_dialog.dart';
 
@@ -24,6 +25,10 @@ class GoogleAuthHelper {
   }) async {
     try {
       final isSignup = mode == GoogleAuthMode.signup;
+      final phone = isSignup
+          ? await ChangePhoneSheet.verifyForSignup(context)
+          : null;
+      if (!context.mounted || (isSignup && phone == null)) return;
       SnackBarUtils.showInfo(
         context,
         isSignup ? 'Signing up with Google...' : 'Signing in with Google...',
@@ -32,6 +37,8 @@ class GoogleAuthHelper {
       var result = await GoogleAuthService.signIn(
         getIt<DioClient>(),
         authMode: mode.name,
+        phoneNumber: phone?.number,
+        phoneVerificationToken: phone?.token,
       );
 
       if (!context.mounted) return;

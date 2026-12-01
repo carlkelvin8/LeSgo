@@ -181,6 +181,9 @@ class OrderController extends Controller
 
         // Multi-branch stores: the branch, not the client, decides the pickup point.
         $branch = null;
+        if (! $partner && ! empty($data['partner_branch_id'])) {
+            return $this->error('Select a store before choosing a branch.', 422);
+        }
         if ($partner) {
             $branchResult = $this->resolveOrderBranch($partner, $data);
             if (is_string($branchResult)) {
@@ -608,9 +611,30 @@ class OrderController extends Controller
             $estimatedFare = $fareBreakdown['total'];
         }
 
+        $branchId = $order->partner_branch_id ?? data_get($order->meta, 'branch.id');
+        $branch = null;
+        if ($branchId !== null) {
+            $branch = PartnerBranch::query()
+                ->where('partner_id', $order->partner_id)
+                ->find($branchId);
+
+            if (! $branch?->is_open || ! $branch->partner?->is_open) {
+                return $this->error('This pickup branch is unavailable. Choose an open branch in checkout.', 422);
+            }
+
+            if (! $branch->hasCoordinates() ||
+                abs((float) $branch->latitude - (float) $order->pickup_lat) > 0.00001 ||
+                abs((float) $branch->longitude - (float) $order->pickup_lng) > 0.00001) {
+                return $this->error('This pickup branch location changed. Place a new order to get the updated delivery fare.', 422);
+            }
+        }
+
         $reorderMeta = array_merge($order->meta ?? [], [
             'reordered_from_order_id' => $order->id,
         ]);
+        if ($branch) {
+            $reorderMeta['branch'] = $branch->toOrderSnapshot();
+        }
         if ($isLesride) {
             $reorderMeta['vehicle_type'] = 'tricycle';
         }
@@ -621,11 +645,13 @@ class OrderController extends Controller
             $vehicleType,
             $estimatedFare,
             $fareBreakdown,
-            $reorderMeta
+            $reorderMeta,
+            $branchId
         ) {
             $duplicate = Order::create([
                 'customer_id' => $user->id,
                 'partner_id' => $order->partner_id,
+                'partner_branch_id' => $branchId,
                 'driver_id' => null,
                 'service_id' => $order->service_id,
                 'pickup_address_id' => $order->pickup_address_id,
@@ -1307,10 +1333,6 @@ class OrderController extends Controller
     private function resolveOrderBranch(Partner $partner, array $data): PartnerBranch|string|null
     {
         $branches = PartnerBranch::query()->where('partner_id', $partner->id)->get();
-        if ($branches->isEmpty()) {
-            return null;
-        }
-
         if (! empty($data['partner_branch_id'])) {
             $branch = $branches->firstWhere('id', (int) $data['partner_branch_id']);
             if (! $branch) {
@@ -1320,7 +1342,15 @@ class OrderController extends Controller
                 return "{$branch->name} is currently closed. Please choose another branch.";
             }
 
+            if (! $branch->hasCoordinates()) {
+                return "The pickup location for {$branch->name} is unavailable. Please choose another branch.";
+            }
+
             return $branch;
+        }
+
+        if ($branches->isEmpty()) {
+            return null;
         }
 
         $primary = $branches->firstWhere('is_primary', true) ?? $branches->first();
@@ -1491,7 +1521,8 @@ class OrderController extends Controller
         // Only refund if the original hold was more than what it should be based on actual fare
         $difference = round($chargedAmount - $correctHold, 2);
 
-        if ($difference > 1.0) { // Only refund if difference is meaningful (> ₱1)
+        // Refund any overcharge so the rider pays exactly the plan's cut.
+        if ($difference >= 0.01) {
             $driver = $order->driverProfile?->user;
             if ($driver) {
                 WalletService::credit(

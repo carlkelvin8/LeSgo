@@ -47,6 +47,11 @@ abstract class TestCase extends BaseTestCase
         ]);
         Storage::fake('s3');
 
+        $phone = $data['phone'] ?? $data['phone_number'] ?? null;
+        if (is_string($phone) && !array_key_exists('phone_verification_token', $data)) {
+            $data['phone_verification_token'] = \App\Services\RegistrationPhoneProof::issue($phone);
+        }
+
         return array_merge($data, [
             'id_type' => 'philippine_national_id',
             'id_number' => '1234-5678-9012-3456',

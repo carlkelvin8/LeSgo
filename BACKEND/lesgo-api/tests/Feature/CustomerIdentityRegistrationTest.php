@@ -57,6 +57,7 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user = User::where('email', 'verified-customer@example.com')->sole();
         $this->assertNotNull($user->profile_picture);
+        $this->assertSame($user->getRawOriginal('profile_picture'), $user->getRawOriginal('profile_photo_url'));
         Storage::disk('s3')->assertExists($user->getRawOriginal('profile_picture'));
 
         $document = DocumentVerification::where('user_id', $user->id)->sole();
@@ -78,9 +79,15 @@ class CustomerIdentityRegistrationTest extends TestCase
             ]),
         ]);
 
+        $this->postJson('/api/v1/auth/google', ['id_token' => 'valid-test-token'])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+        $this->assertDatabaseMissing('users', ['email' => 'google-customer@example.com']);
+
         $response = $this->postJson('/api/v1/auth/google', [
             'id_token' => 'valid-test-token',
             'device_name' => 'feature-test',
+            'phone_number' => '09171234570',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234570'),
         ]);
 
         $response->assertOk()
@@ -90,6 +97,8 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user = User::where('email', 'google-customer@example.com')->sole();
         $this->assertNotNull($user->email_verified_at);
+        $this->assertSame('+639171234570', $user->phone_number);
+        $this->assertNotNull($user->phone_verified_at);
 
         $this->fakeMediaStorage();
         $token = $response->json('token');
@@ -105,6 +114,7 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user->refresh();
         $this->assertNotNull($user->profile_picture);
+        $this->assertSame($user->getRawOriginal('profile_picture'), $user->getRawOriginal('profile_photo_url'));
         $this->assertDatabaseHas('document_verifications', [
             'user_id' => $user->id,
             'document_type' => 'valid_id',

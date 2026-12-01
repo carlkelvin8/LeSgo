@@ -37,3 +37,17 @@ Schedule::command('queue:monitor-failed --threshold=5')->everyFifteenMinutes();
 
 // Prune driver location history — nightly at 03:00
 Schedule::command('driver-locations:cleanup --days=30')->dailyAt('03:00');
+
+Artisan::command('customers:audit-phone-verification', function () {
+    $customers = \App\Models\User::query()->where('role', 'customer');
+    $missing = (clone $customers)->where(function ($query) {
+        $query->whereNull('phone_number')->orWhereRaw("TRIM(phone_number) = ''");
+    })->count();
+    $unverified = (clone $customers)->whereNotNull('phone_number')
+        ->whereRaw("TRIM(phone_number) <> ''")->whereNull('phone_verified_at')->count();
+
+    $this->table(['Status', 'Active and inactive customer accounts'], [
+        ['No linked number', $missing],
+        ['Linked but unverified', $unverified],
+    ]);
+})->purpose('Count existing customers who need phone verification');

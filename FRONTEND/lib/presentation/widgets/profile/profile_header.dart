@@ -126,25 +126,29 @@ class _Avatar extends StatelessWidget {
                 child: _buildImage(size),
               ),
             ),
-            PositionedDirectional(
-              end: 0,
-              bottom: 0,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCFF9EC),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFF492071), width: 2),
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.all(7),
-                  child: Icon(
-                    Icons.camera_alt_outlined,
-                    size: 15,
-                    color: Color(0xFF163C35),
+            if (onTap != null)
+              PositionedDirectional(
+                end: 0,
+                bottom: 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCFF9EC),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFF492071),
+                      width: 2,
+                    ),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(7),
+                    child: Icon(
+                      Icons.camera_alt_outlined,
+                      size: 15,
+                      color: Color(0xFF163C35),
+                    ),
                   ),
                 ),
               ),
-            ),
             Positioned.fill(
               child: Material(
                 color: Colors.transparent,

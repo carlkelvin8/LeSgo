@@ -8,6 +8,7 @@ import '../../../../core/utils/snackbar_utils.dart';
 import '../../../../core/constants/routers/register/register_routes.dart';
 import '../../../../core/constants/routers/app_router.dart';
 import '../../../widgets/widgets.dart';
+import '../../../widgets/profile/change_phone_sheet.dart';
 
 class AddressScreen extends ConsumerStatefulWidget {
   const AddressScreen({super.key});
@@ -18,6 +19,7 @@ class AddressScreen extends ConsumerStatefulWidget {
 
 class _AddressScreenState extends ConsumerState<AddressScreen> {
   late final AddressControllers _controllers;
+  bool _verifyingPhone = false;
 
   @override
   void initState() {
@@ -70,7 +72,7 @@ class _AddressScreenState extends ConsumerState<AddressScreen> {
               ],
             ),
             AddressContinueBar(
-              isLoading: registerState.isLoading,
+              isLoading: registerState.isLoading || _verifyingPhone,
               onPressed: () async {
                 if (!context.mounted) return;
                 final success = await _controllers.validateAndSaveAddress(
@@ -78,6 +80,20 @@ class _AddressScreenState extends ConsumerState<AddressScreen> {
                   ref,
                 );
                 if (success && context.mounted) {
+                  final data = ref.read(registerProvider).data;
+                  if (data.phoneVerificationToken.isEmpty) {
+                    setState(() => _verifyingPhone = true);
+                    final verified = await ChangePhoneSheet.verifyForSignup(
+                      context,
+                      initialPhone: data.phoneNumber,
+                    );
+                    if (!context.mounted) return;
+                    setState(() => _verifyingPhone = false);
+                    if (verified == null) return;
+                    ref
+                        .read(registerProvider.notifier)
+                        .useVerifiedPhone(verified.number, verified.token);
+                  }
                   final registered = await ref
                       .read(registerProvider.notifier)
                       .submitRegistration();
@@ -106,16 +122,17 @@ class _AddressScreenState extends ConsumerState<AddressScreen> {
                 onMapTap: (location) =>
                     _controllers.handleMapTap(location, ref, context),
                 showSearchBar: true,
-                onPlaceSelected: (latLng, formattedAddress, addressComponents) async {
-                  await ref
-                      .read(registerProvider.notifier)
-                      .updateSelectedLocationWithAddress(
-                        latLng,
-                        formattedAddress,
-                        addressComponents,
-                      );
-                  _controllers.updateFormFromProvider(ref);
-                },
+                onPlaceSelected:
+                    (latLng, formattedAddress, addressComponents) async {
+                      await ref
+                          .read(registerProvider.notifier)
+                          .updateSelectedLocationWithAddress(
+                            latLng,
+                            formattedAddress,
+                            addressComponents,
+                          );
+                      _controllers.updateFormFromProvider(ref);
+                    },
                 onAnimateToLocation: (location) =>
                     _controllers.animateOverlayToLocation(location),
               ),

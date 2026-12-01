@@ -9,6 +9,15 @@ import 'package:lesgo/presentation/widgets/profile/change_phone_sheet.dart';
 class FakeAuth extends Fake implements AuthRemoteDataSource {
   final sent = <String>[];
   Object? throwOnSend;
+  OtpResponseDto verification = const OtpResponseDto(
+    success: true,
+    message: 'Verified',
+    verified: true,
+  );
+
+  @override
+  Future<OtpResponseDto> verifyOtp(String phoneNumber, String otp) async =>
+      verification;
   OtpResponseDto response = const OtpResponseDto(success: true, message: 'ok');
 
   @override
@@ -48,6 +57,47 @@ void main() {
     await tester.tap(find.text('Send OTP'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('signup only returns the phone after the server issues proof', (
+    tester,
+  ) async {
+    VerifiedPhone? result;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await ChangePhoneSheet.verifyForSignup(context);
+                },
+                child: const Text('Sign up'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Sign up'));
+    await tester.pumpAndSettle();
+    await enterPhoneAndSend(tester, '09171234567');
+    await tester.enterText(find.byType(TextField).last, '123456');
+    await tester.tap(find.text('Verify & Continue'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(find.byKey(const Key('change_phone_error')), findsOneWidget);
+
+    auth.verification = const OtpResponseDto(
+      success: true,
+      message: 'Verified',
+      verified: true,
+      phoneVerificationToken: 'server-proof',
+    );
+    await tester.tap(find.text('Verify & Continue'));
+    await tester.pumpAndSettle();
+    expect(result, (number: '+639171234567', token: 'server-proof'));
+  });
 
   testWidgets('shows inline error when sendOtp throws', (tester) async {
     auth.throwOnSend = Exception('boom');

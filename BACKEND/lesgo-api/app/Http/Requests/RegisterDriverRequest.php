@@ -31,7 +31,8 @@ class RegisterDriverRequest extends FormRequest
             'last_latitude'           => ['nullable', 'numeric', 'between:-90,90'],
             'last_longitude'          => ['nullable', 'numeric', 'between:-180,180'],
             'package_tier'            => ['nullable', 'string', 'in:basic,advance,pro'],
-            'selfie'                  => $documentRule,
+            // The selfie becomes the rider's profile photo, so it must be a photo.
+            'selfie'                  => ['required', File::types(['jpg', 'jpeg', 'png'])->max(10240)],
             'selfie_with_motorcycle'  => $documentRule,
             'resume'                  => $documentRule,
             'barangay_clearance'      => $documentRule,

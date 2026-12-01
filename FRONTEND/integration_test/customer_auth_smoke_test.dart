@@ -32,7 +32,11 @@ void main() {
     expect(tester.widget<TextFormField>(emailField).controller?.text, qaEmail);
 
     // Password recovery: empty submission remains local and shows validation.
-    await tester.tap(find.text('Forgot Password?'));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final forgotPassword = find.text('Forgot Password?');
+    await tester.ensureVisible(forgotPassword);
+    await tester.tap(forgotPassword);
     await tester.pumpAndSettle();
     expect(find.text('Enter your email to receive an OTP code'), findsOneWidget);
     await tester.tap(find.text('Send OTP'));
