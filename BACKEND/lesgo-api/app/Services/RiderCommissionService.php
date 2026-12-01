@@ -43,9 +43,11 @@ class RiderCommissionService
     ];
 
     /**
-     * Platform fee held from the rider's wallet: the platform's cut for the
-     * rider's package tier (Basic 30%, Advance 20%, Pro 10% by default), min PHP 10.
-     * It matches platform_share, so the earnings shown equal what the wallet pays.
+     * Platform fee held from the rider's wallet: exactly the platform's cut for
+     * the rider's package tier (Basic 30%, Advance 20%, Pro 10% by default, or
+     * what the admin configured). It equals platform_share, so the split the
+     * rider sees is the split the wallet pays; there is no minimum that would
+     * take more than the plan's percentage on short trips.
      * Pass $fare to price it on a fare other than the estimate (e.g. the actual fare)
      * and $profile for the rider taking the order (defaults to the assigned rider).
      */
@@ -61,7 +63,7 @@ class RiderCommissionService
             return 0.0;
         }
 
-        return round(max(10.0, $baseFare * $platformRate), 2);
+        return round(max(0.0, $baseFare) * $platformRate, 2);
     }
 
     public static function applySharesToOrder(Order $order, ?DriverProfile $driverProfile): void
