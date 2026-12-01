@@ -25,7 +25,7 @@ Monorepo: `RIDERSIDE/` (Flutter, rider + merchant app, bundle `com.lesgo.rider`,
 ## Releasing the rider app (TestFlight)
 Use the `ship-testflight` skill. Bump `RIDERSIDE/pubspec.yaml` `version: 1.1.8+N` first; TestFlight rejects a repeated build number.
 The App Store submission of 1.1.7 (34) was rejected (2.1.0) and is on hold; TestFlight only for now. The 1.1.7 train is
-closed (altool error 90186), so TestFlight builds are 1.1.8+ (43 uploaded 2026-11-18, delivery dbb93c8e).
+closed (altool error 90186), so TestFlight builds are 1.1.8+ (45 uploaded 2026-11-30, delivery 49982e59).
 `xcodebuild -exportArchive` fails with "requires a provisioning profile with the Push Notifications feature" unless the
 ExportOptions.plist is manual: `signingStyle manual`, `signingCertificate "Apple Distribution"`,
 `provisioningProfiles {com.lesgo.rider: "LeSgo Rider App Store"}` (installed locally, includes aps-environment production).

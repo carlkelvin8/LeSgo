@@ -81,3 +81,10 @@ Desktop.ini
 
 # Local iOS signing and API secrets
 **/ios/Flutter/Secrets.xcconfig
+
+# Local-only: build symlinks to temp dirs, agent worktrees, scratch dumps
+FRONTEND/build
+RIDERSIDE/build
+RIDERSIDE/build.documents-backup/
+RIDERSIDE/-
+.claude/worktrees/
