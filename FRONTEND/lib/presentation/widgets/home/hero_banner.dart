@@ -30,7 +30,7 @@ class HeroBanner extends StatelessWidget {
       builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
         final wideCopy = textScale > 1.3 || constraints.maxWidth < 330;
-        return Stack(
+        final banner = Stack(
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: Color(0xFF241038)),
@@ -140,7 +140,28 @@ class HeroBanner extends StatelessWidget {
             ),
           ],
         );
+
+        // The banner fills whatever box its parent gives it (HomeHeroSection supplies a
+        // SizedBox). If a parent leaves the height unbounded (e.g. inside a scroll view),
+        // StackFit.expand would receive an infinite height and fail layout, so fall back
+        // to the same height the home section computes.
+        if (constraints.hasBoundedHeight) return banner;
+        return SizedBox(
+          height: heightFor(constraints.maxWidth, textScale),
+          child: banner,
+        );
       },
     );
+  }
+
+  /// Default banner height for a given width and text scale (shared with the home carousel).
+  static double heightFor(double width, double textScale) {
+    final compact = width < 330;
+    // Copy wraps onto more lines on narrow screens, so it needs more room per text-scale step.
+    // Coefficients are sized from measured overflow at 1.5x on 320dp and 390dp wide screens.
+    final growth = compact ? 440.0 : 300.0;
+    return (width * .58).clamp(210.0, 284.0) +
+        (textScale - 1).clamp(0.0, 2.0) * growth +
+        (compact ? 14 : 0);
   }
 }

@@ -29,7 +29,7 @@ Write-Host "Building LeSGo Rider App..." -ForegroundColor Cyan
 switch ($Command) {
     "apk" {
         Write-Host "`n> flutter build apk --release" -ForegroundColor Green
-        flutter build apk --release --dart-define-from-file=$SecretsFile
+        flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define-from-file=$SecretsFile
         if ($LASTEXITCODE -eq 0) {
             $apkPath = "build\app\outputs\flutter-apk\app-release.apk"
             $destPath = "..\apk\lesgo-rider-release.apk"
@@ -42,7 +42,7 @@ switch ($Command) {
     }
     "appbundle" {
         Write-Host "`n> flutter build appbundle --release" -ForegroundColor Green
-        flutter build appbundle --release --dart-define-from-file=$SecretsFile
+        flutter build appbundle --release --obfuscate --split-debug-info=build/symbols --dart-define-from-file=$SecretsFile
     }
     "run" {
         Write-Host "`n> flutter run --dart-define-from-file" -ForegroundColor Green

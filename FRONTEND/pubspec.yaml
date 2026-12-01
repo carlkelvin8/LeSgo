@@ -19,7 +19,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.1.8+41
 
 environment:
-  sdk: ^3.8.1
+  # Must match what the locked dependencies actually require (see pubspec.lock `sdks:`).
+  # Older SDKs cannot resolve speech_to_text/other locked packages and fail `pub get`.
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
