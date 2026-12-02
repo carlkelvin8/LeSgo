@@ -102,5 +102,15 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      # Release builds refuse to run without android/key.properties (by design). CI has no real
+      # signing key and must never get one: create a single-use key in the runner's temp dir. The
+      # APK is not uploaded anywhere; the key and password die with the runner.
+      - name: Throwaway signing key (CI only, never uploaded)
+        run: |
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/ci-throwaway.jks" -alias ci -keyalg RSA -keysize 2048 \
+            -validity 1 -storepass "$pw" -keypass "$pw" -dname "CN=LeSgo CI throwaway"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=ci\nkeyPassword=%s\n' "$RUNNER_TEMP/ci-throwaway.jks" "$pw" "$pw" > android/key.properties
       # Placeholder secrets: this only proves the minified/obfuscated release still compiles.
       - run: flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define-from-file=secrets.example.json
