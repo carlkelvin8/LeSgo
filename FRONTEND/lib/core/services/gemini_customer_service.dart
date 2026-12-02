@@ -1,9 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:http/http.dart' as http;
 
 import '../../domain/entities/support/ibow_expression.dart';
-import '../config/secrets_config.dart';
+import '../constants/api_constants.dart';
 import '../constants/app_info.dart';
+import '../di/injection.dart';
+import '../di/local_storage_service.dart';
+import '../network/dio_client.dart';
+import '../network/gemini_relay_client.dart';
 import 'chat_agent.dart';
 
 class GeminiCustomerService {
@@ -59,9 +64,28 @@ You are an agent with tools that use the customer's real account. Prefer doing o
 - Begin EVERY reply with exactly one mood tag that matches your tone, from this list: [mood:happy] [mood:neutral] [mood:sad] [mood:surprised] [mood:love] [mood:wink]. Example: "[mood:happy] Your food is on the way!"
 ''';
 
-  GeminiCustomerService({ChatAgent? agent}) : _agent = agent ?? ChatAgent();
+  /// [relayClient] / [tokenProvider] are injectable for tests. In the app the model is reached
+  /// through the LeSgo backend relay, so no Gemini API key ever ships in the binary.
+  GeminiCustomerService({
+    ChatAgent? agent,
+    http.Client? relayClient,
+    String? Function()? tokenProvider,
+  }) : _agent = agent ?? ChatAgent(),
+       _tokenProvider = tokenProvider ?? _defaultToken,
+       _relayOverride = relayClient;
+
+  static String? _defaultToken() {
+    try {
+      return getIt<LocalStorageService>().token;
+    } catch (_) {
+      return null; // not registered (e.g. unit tests) or signed out
+    }
+  }
 
   final ChatAgent _agent;
+  final String? Function() _tokenProvider;
+  final http.Client? _relayOverride;
+  http.Client? _relay;
   GenerativeModel? _model;
   ChatSession? _session;
   String _activeModel = _modelCandidates.first;
@@ -70,7 +94,17 @@ You are an agent with tools that use the customer's real account. Prefer doing o
   /// cloud model is unavailable or its credential has expired.
   bool get isConfigured => true;
 
-  bool get _hasRemoteModel => SecretsConfig.isGeminiConfigured;
+  /// The cloud model is only used for signed-in users (the backend relay requires a token).
+  bool get _hasRemoteModel => (_tokenProvider() ?? '').isNotEmpty;
+
+  /// Uses the app's pinned Dio so the relay call gets certificate pinning and the
+  /// auth-refresh interceptor like every other API request.
+  http.Client get _relayClient => _relayOverride ??
+      (_relay ??= GeminiRelayClient(
+        baseUrl: ApiConstants.baseUrl,
+        tokenProvider: _tokenProvider,
+        dio: getIt<DioClient>().dio,
+      ));
 
   void startConversation() {
     if (!_hasRemoteModel) return;
@@ -207,7 +241,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
     _activeModel = modelName;
     _model = GenerativeModel(
       model: modelName,
-      apiKey: SecretsConfig.geminiApiKey,
+      // Placeholder: the real key is added server-side by the relay.
+      apiKey: 'relayed-by-backend',
+      httpClient: _relayClient,
       systemInstruction: Content.system(_systemInstruction),
       generationConfig: GenerationConfig(
         temperature: 0.3,
@@ -221,7 +257,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
   ChatSession _createSession(String modelName) {
     _model ??= GenerativeModel(
       model: modelName,
-      apiKey: SecretsConfig.geminiApiKey,
+      // Placeholder: the real key is added server-side by the relay.
+      apiKey: 'relayed-by-backend',
+      httpClient: _relayClient,
       systemInstruction: Content.system(_systemInstruction),
       generationConfig: GenerationConfig(
         temperature: 0.3,
@@ -468,7 +506,7 @@ You are an agent with tools that use the customer's real account. Prefer doing o
 class GeminiNotConfiguredException implements Exception {
   @override
   String toString() =>
-      'Gemini API key is not configured. Add GEMINI_API_KEY to secrets.json.';
+      'The assistant is not available right now. The Gemini key is configured on the server (GEMINI_API_KEY), not in the app.';
 }
 
 class GeminiServiceException implements Exception {

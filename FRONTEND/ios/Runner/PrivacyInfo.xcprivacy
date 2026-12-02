@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  App-level privacy manifest (LeSgo customer app).
+
+  Evidence for NSPrivacyAccessedAPITypes being empty (checked 2026-12-02):
+  - The app's own native code (Runner/AppDelegate.swift) calls none of Apple's required-reason APIs
+    (UserDefaults, file timestamps, system boot time, disk space, active keyboards).
+  - iOS plugins that use such APIs ship their own PrivacyInfo.xcprivacy (18 of 25). The 7 without one
+    (firebase_core, firebase_crashlytics, flutter_tts, integration_test, printing, sign_in_with_apple,
+    speech_to_text) were scanned and call none of those APIs.
+  - The Flutter engine and the Firebase / Google SDK pods ship their own manifests.
+
+  NSPrivacyCollectedDataTypes is intentionally empty here: it must mirror the App Store Connect
+  privacy labels, which the account owner maintains. Fill it in from those labels before release.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array/>
+</dict>
+</plist>

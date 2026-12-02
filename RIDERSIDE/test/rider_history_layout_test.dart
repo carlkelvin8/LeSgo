@@ -52,6 +52,14 @@ void main() {
         );
         await tester.pump(const Duration(seconds: 1)); // Decorative animations repeat.
         expect(tester.takeException(), isNull);
+        // The page's own vertical scroller (other Scrollables, e.g. horizontal filter tabs, may
+        // appear later in the tree and must not be used to scroll the page).
+        final pageScrollable = find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         final filter = find.descendant(
           of: find.byType(RiderHistoryFilterTabs),
           matching: find.text(large ? 'Natapos' : 'Completed'),
@@ -69,12 +77,18 @@ void main() {
         final clear = find.text(
           large ? 'Lahat ng booking' : 'View all bookings',
         );
-        await tester.scrollUntilVisible(clear, 200, scrollable: find.byType(Scrollable).last);
+        await tester.scrollUntilVisible(clear, 200, scrollable: pageScrollable);
+        // scrollUntilVisible stops once the (lazily built) widget exists, even when it is
+        // still below the fold; ensureVisible actually brings it on screen before tapping.
+        await tester.ensureVisible(clear);
+        await tester.pump();
         await tester.tap(clear);
         await tester.pump(const Duration(seconds: 1)); // Decorative animations repeat.
         expect(history.state.selectedFilter, 'All');
         final refresh = find.text(large ? 'I-refresh' : 'Refresh history');
-        await tester.scrollUntilVisible(refresh, 200, scrollable: find.byType(Scrollable).last);
+        await tester.scrollUntilVisible(refresh, 200, scrollable: pageScrollable);
+        await tester.ensureVisible(refresh);
+        await tester.pump();
         await tester.tap(refresh);
         await tester.pump(const Duration(seconds: 1)); // Decorative animations repeat.
         expect(history.refreshes, greaterThan(1));

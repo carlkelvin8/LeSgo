@@ -66,8 +66,8 @@ void main() {
       if (systemBack) {
         await tester.binding.handlePopRoute();
       } else {
-        final button = find.ancestor(
-          of: find.byIcon(Icons.arrow_back_ios_new_rounded),
+        final button = find.descendant(
+          of: find.byType(BackButton),
           matching: find.byType(IconButton),
         );
         final rect = tester.getRect(button);
@@ -121,10 +121,10 @@ void main() {
             if (systemBack) {
               await tester.binding.handlePopRoute();
             } else {
-              final button = find.ancestor(
-                of: find.byIcon(Icons.arrow_back_ios_new_rounded),
-                matching: find.byType(IconButton),
-              );
+              final button = find.descendant(
+          of: find.byType(BackButton),
+          matching: find.byType(IconButton),
+        );
               final rect = tester.getRect(button);
               // The lower part of the button overlaps the decorative banner.
               await tester.tapAt(Offset(rect.center.dx, rect.bottom - 4));

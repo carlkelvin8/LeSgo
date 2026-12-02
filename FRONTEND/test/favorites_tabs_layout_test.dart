@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lesgo/core/di/injection.dart';
@@ -26,6 +27,16 @@ Future<TabBar> _pump(WidgetTester tester, double width) async {
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // flutter_test renders every glyph as a full-width square unless the real font is loaded.
+    // FilterTabs decides between "fill" and "scroll" by measuring its labels, so the measurement
+    // must use the production font or the test would assert against meaningless widths.
+    final loader = FontLoader('TT Fors')
+      ..addFont(rootBundle.load('assets/fonts/TT Fors Trial DemiBold.ttf'));
+    await loader.load();
+  });
+
   testWidgets('tabs share the full width when they fit (wide phone)', (
     tester,
   ) async {

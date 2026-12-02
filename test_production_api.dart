@@ -2,6 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 void main() async {
+  // SAFETY: this script sends requests that WRITE to a production LeSgo API (creates/changes real
+  // records or sessions). It refuses to run unless you opt in explicitly for this one run.
+  if (Platform.environment['LESGO_ALLOW_PRODUCTION_WRITES'] != 'yes') {
+    stderr.writeln('Refusing to run: this script writes to the production API. '
+        'Set LESGO_ALLOW_PRODUCTION_WRITES=yes only if you are authorized and intend to.');
+    exit(2);
+  }
   final client = HttpClient();
   
   print('🔍 Testing Production API: https://lesgo-api-feature-auth-secmes.free.laravel.cloud');
@@ -101,7 +108,8 @@ Future<void> testLogin(HttpClient client) async {
   try {
     // Try with saved credentials first
     String email = 'testuser@lesgo.com';
-    String password = 'TestPassword123!';
+    String password = Platform.environment['LESGO_TEST_PASSWORD'] ??
+        (throw StateError('Set LESGO_TEST_PASSWORD (never commit passwords).'));
     
     final credFile = File('production_credentials.txt');
     if (await credFile.exists()) {

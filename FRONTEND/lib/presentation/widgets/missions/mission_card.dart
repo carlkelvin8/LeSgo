@@ -144,9 +144,12 @@ class _MissionCardState extends ConsumerState<MissionCard> {
                       borderRadius: BorderRadius.circular(10),
                       color: accent,
                       backgroundColor: accent.withValues(alpha: .11),
-                      semanticsLabel: 'Mission progress',
+                      // Flutter requires a numeric semantics value for progress bars (0-100);
+                      // the human-readable "x of y" belongs in the label.
+                      semanticsLabel:
+                          'Mission progress, ${mission.currentProgress} of ${mission.goalTarget}',
                       semanticsValue:
-                          '${mission.currentProgress} of ${mission.goalTarget}',
+                          '${(mission.progressPercentage * 100).round().clamp(0, 100)}',
                     ),
                   ),
                   const SizedBox(width: 10),

@@ -1,0 +1,3 @@
+tags:
+  golden:
+    # Pixel-exact image comparisons; run in their own CI job (see .github/workflows/ci.yml).
