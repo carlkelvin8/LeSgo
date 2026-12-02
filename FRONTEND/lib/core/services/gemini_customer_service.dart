@@ -7,6 +7,7 @@ import '../constants/api_constants.dart';
 import '../constants/app_info.dart';
 import '../di/injection.dart';
 import '../di/local_storage_service.dart';
+import '../network/dio_client.dart';
 import '../network/gemini_relay_client.dart';
 import 'chat_agent.dart';
 
@@ -96,10 +97,13 @@ You are an agent with tools that use the customer's real account. Prefer doing o
   /// The cloud model is only used for signed-in users (the backend relay requires a token).
   bool get _hasRemoteModel => (_tokenProvider() ?? '').isNotEmpty;
 
+  /// Uses the app's pinned Dio so the relay call gets certificate pinning and the
+  /// auth-refresh interceptor like every other API request.
   http.Client get _relayClient => _relayOverride ??
       (_relay ??= GeminiRelayClient(
         baseUrl: ApiConstants.baseUrl,
         tokenProvider: _tokenProvider,
+        dio: getIt<DioClient>().dio,
       ));
 
   void startConversation() {

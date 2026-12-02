@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -72,4 +75,49 @@ void main() {
       throwsA(isA<UnsupportedError>()),
     );
   });
+
+  test('in the app the request goes through the pinned Dio (interceptors and adapter)', () async {
+    RequestOptions? seen;
+    var interceptorRan = false;
+    final dio = Dio()
+      ..httpClientAdapter = _CapturingAdapter((o) => seen = o)
+      ..interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+        interceptorRan = true; // stands in for the app's pinning/auth interceptors
+        h.next(o);
+      }));
+
+    final client = GeminiRelayClient(
+      baseUrl: 'https://api.example.com/api',
+      tokenProvider: () => 'user-token',
+      dio: dio,
+    );
+
+    final response = await client.post(
+      Uri.parse(googleUrl),
+      headers: {'x-goog-api-key': 'MUST-NOT-LEAK'},
+      body: jsonEncode({'contents': []}),
+    );
+
+    expect(interceptorRan, isTrue);
+    expect(seen!.uri.toString(), 'https://api.example.com/api/v1/assistant/gemini/gemini-2.5-flash');
+    expect(seen!.headers['authorization'], 'Bearer user-token');
+    expect(seen!.headers.containsKey('x-goog-api-key'), isFalse);
+    expect(response.statusCode, 429, reason: 'upstream status (e.g. quota) is passed through');
+  });
+}
+
+class _CapturingAdapter implements HttpClientAdapter {
+  _CapturingAdapter(this.onRequest);
+  final void Function(RequestOptions) onRequest;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    onRequest(options);
+    return ResponseBody.fromString('{"error":{"code":429}}', 429, headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
