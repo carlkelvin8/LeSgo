@@ -4,6 +4,7 @@ if ($env:LESGO_ALLOW_PRODUCTION_WRITES -ne 'yes') {
     Write-Error 'Refusing to run: this script writes to the production API. Set $env:LESGO_ALLOW_PRODUCTION_WRITES = "yes" only if you are authorized and intend to.'
     exit 2
 }
+if (-not $env:LESGO_TEST_PASSWORD) { throw 'Set $env:LESGO_TEST_PASSWORD (never commit passwords).' }
 
 # ============================================================
 # LeSGo API - Comprehensive Endpoint Test Script
@@ -156,13 +157,13 @@ Write-SubHeader "Login (get token)"
 
 # Try multiple credential sets
 $credentialSets = @(
-    @{ email = "testrider@lesgo.com"; password = "TestRider123!"; label = "testrider@lesgo.com" },
-    @{ email = "driver@lesgo.test"; password = "password"; label = "driver@lesgo.test" },
-    @{ email = "customer@lesgo.test"; password = "password"; label = "customer@lesgo.test" },
-    @{ email = "admin@lesgo.test"; password = "admin123"; label = "admin@lesgo.test" },
-    @{ email = "merchant@test.com"; password = "Password123!"; label = "merchant@test.com" },
-    @{ email = "rider@lesgo.ph"; password = "password123"; label = "rider@lesgo.ph" },
-    @{ email = "test@example.com"; password = "password"; label = "test@example.com" }
+    @{ email = "testrider@lesgo.com"; password = $env:LESGO_TEST_PASSWORD; label = "testrider@lesgo.com" },
+    @{ email = "driver@lesgo.test"; password = $env:LESGO_TEST_PASSWORD; label = "driver@lesgo.test" },
+    @{ email = "customer@lesgo.test"; password = $env:LESGO_TEST_PASSWORD; label = "customer@lesgo.test" },
+    @{ email = "admin@lesgo.test"; password = $env:LESGO_TEST_PASSWORD; label = "admin@lesgo.test" },
+    @{ email = "merchant@test.com"; password = $env:LESGO_TEST_PASSWORD; label = "merchant@test.com" },
+    @{ email = "rider@lesgo.ph"; password = $env:LESGO_TEST_PASSWORD; label = "rider@lesgo.ph" },
+    @{ email = "test@example.com"; password = $env:LESGO_TEST_PASSWORD; label = "test@example.com" }
 )
 
 $headers = @{ "Accept" = "application/json"; "Content-Type" = "application/json" }
@@ -196,8 +197,8 @@ if (-not $loginSuccess) {
     $regBody = @{
         name = "API Test User"
         email = "apitest_$(Get-Date -Format 'yyyyMMddHHmmss')@lesgo.test"
-        password = "TestPass123!"
-        password_confirmation = "TestPass123!"
+        password = $env:LESGO_TEST_PASSWORD
+        password_confirmation = $env:LESGO_TEST_PASSWORD
         phone_number = "+639999999999"
         device_name = "test-script"
     }

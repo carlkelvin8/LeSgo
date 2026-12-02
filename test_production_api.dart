@@ -108,7 +108,8 @@ Future<void> testLogin(HttpClient client) async {
   try {
     // Try with saved credentials first
     String email = 'testuser@lesgo.com';
-    String password = 'TestPassword123!';
+    String password = Platform.environment['LESGO_TEST_PASSWORD'] ??
+        (throw StateError('Set LESGO_TEST_PASSWORD (never commit passwords).'));
     
     final credFile = File('production_credentials.txt');
     if (await credFile.exists()) {
