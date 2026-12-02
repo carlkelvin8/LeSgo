@@ -1,3 +1,10 @@
+# SAFETY: this script sends requests that WRITE to a production LeSgo API (registers users, creates
+# records, opens sessions). It refuses to run unless you opt in explicitly for this one run.
+if ($env:LESGO_ALLOW_PRODUCTION_WRITES -ne 'yes') {
+    Write-Error 'Refusing to run: this script writes to the production API. Set $env:LESGO_ALLOW_PRODUCTION_WRITES = "yes" only if you are authorized and intend to.'
+    exit 2
+}
+
 # ============================================================
 # LeSGo API - Comprehensive Endpoint Test Script
 # Tests ALL backend API endpoints against production
