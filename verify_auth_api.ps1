@@ -7,7 +7,8 @@ if ($env:LESGO_ALLOW_PRODUCTION_WRITES -ne 'yes') {
 
 $base = "https://lesgo-api-feature-auth-secmes.free.laravel.cloud/api/v1"
 $email = "testuser1778720118525@lesgo.com"
-$password = "TestPassword123!"
+$password = $env:LESGO_TEST_PASSWORD
+if (-not $password) { throw "Set LESGO_TEST_PASSWORD (never commit it)." }
 
 Write-Host "=== 1. Login ==="
 $loginBody = @{ email = $email; password = $password; device_name = "api-verify" } | ConvertTo-Json
