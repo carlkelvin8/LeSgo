@@ -6,7 +6,7 @@
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
-        "php": "^8.2",
+        "php": "^8.4",
         "darkaonline/l5-swagger": "^10.0",
         "doctrine/annotations": "^2.0",
         "firebase/php-jwt": "^7.0",

@@ -255,36 +255,6 @@ class RealtimeController extends Controller
         ], 'Realtime stats retrieved');
     }
 
-    /**
-     * Send a test notification (also broadcasts over WebSocket when configured).
-     */
-    public function testNotification(Request $request): JsonResponse
-    {
-        $user = $request->user();
-
-        $notification = RealtimeNotification::create([
-            'user_id' => $user->id,
-            'type' => 'test',
-            'title' => 'Test Notification',
-            'message' => 'This is a test notification sent at ' . now()->format('Y-m-d H:i:s'),
-            'data' => [
-                'test' => true,
-                'timestamp' => now()->toISOString(),
-            ],
-            'priority' => 'low',
-            'channel' => 'websocket',
-            'is_realtime' => true,
-        ]);
-
-        $notification->markAsSent();
-        broadcast(new \App\Events\RealtimeNotificationSent($notification, $user));
-
-        return $this->success([
-            'notification_id' => $notification->id,
-            'sent_at' => $notification->sent_at?->toISOString(),
-        ], 'Test notification sent');
-    }
-
     private function websocketConfig(): array
     {
         $key = config('broadcasting.connections.reverb.key');
@@ -315,7 +285,7 @@ class RealtimeController extends Controller
 
     private function getPeakHour(): ?string
     {
-        $peakHour = WebSocketConnection::selectRaw('HOUR(connected_at) as hour, COUNT(*) as count')
+        $peakHour = WebSocketConnection::selectRaw(\App\Support\SqlDate::hour('connected_at').' as hour, COUNT(*) as count')
             ->where('connected_at', '>=', now()->subDays(7))
             ->groupBy('hour')
             ->orderByDesc('count')

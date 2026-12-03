@@ -10,15 +10,23 @@ use Illuminate\Support\Facades\DB;
 
 class WalletService
 {
+    /**
+     * Retries for PostgreSQL deadlocks (40P01) / serialization failures (40001). Laravel only retries a
+     * top-level transaction and only for those errors; the closure is fully rolled back first, so a
+     * retry cannot apply a credit or debit twice. Inside an outer transaction no retry happens.
+     */
+    private const DEADLOCK_RETRIES = 3;
+
     public static function credit(
         User $user,
         float $amount,
         string $description,
         ?string $sourceType = null,
         ?int $sourceId = null,
+        ?string $idempotencyKey = null,
     ): WalletTransaction {
         // DB work isolated — cache cleared AFTER commit so an error never rolls back the payment.
-        $transaction = DB::transaction(function () use ($user, $amount, $description, $sourceType, $sourceId) {
+        $transaction = DB::transaction(function () use ($user, $amount, $description, $sourceType, $sourceId, $idempotencyKey) {
             $wallet = self::lockWalletForUser($user);
             $before = (float) $wallet->balance;
 
@@ -30,13 +38,14 @@ class WalletService
                 'type' => 'credit',
                 'source_type' => $sourceType,
                 'source_id' => $sourceId,
+                'idempotency_key' => $idempotencyKey,
                 'amount' => $amount,
                 'balance_before' => $before,
                 'balance_after' => (float) $wallet->balance,
                 'description' => $description,
                 'created_by' => $user->id,
             ]);
-        });
+        }, self::DEADLOCK_RETRIES);
 
         // Safe to fail — stale cache will just expire on its own.
         try {
@@ -76,7 +85,7 @@ class WalletService
                 'description' => $description,
                 'created_by' => $user->id,
             ]);
-        });
+        }, self::DEADLOCK_RETRIES);
 
         try {
             CacheService::forgetByPattern("wallets:user:{$user->id}:*");
@@ -127,7 +136,7 @@ class WalletService
             ]);
 
             $credited = true;
-        });
+        }, self::DEADLOCK_RETRIES);
 
         // Clear cache outside the transaction.
         try {

@@ -8,14 +8,14 @@
     <div class="bg-white rounded-xl shadow-sm p-6">
         <h3 class="font-semibold text-gray-800 mb-4">Order Information</h3>
         <div class="space-y-3 text-sm">
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Status</span><x-status-badge :status="$order->status" :label="$order->statusLabel()" /></div>
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Status</span><x-status-badge status="{{ $order->status }}" /></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Customer</span><span>{{ $order->customer?->name ?? 'N/A' }}</span></div>
+            @if($order->customer?->trashed())<p class="text-xs text-gray-500">Deleted account · Customer history retained</p>@endif
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Partner</span><span>{{ $order->partner?->name ?? 'N/A' }}</span></div>
+            @if($order->branch)<div class="flex justify-between border-b pb-2"><span class="text-gray-500">Branch</span><span>{{ $order->branch->name }}</span></div><p class="text-xs text-gray-500">{{ $order->branch->address_line1 }} {{ $order->branch->city }}</p>@endif
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Driver</span><span>{{ $order->driver?->user?->name ?? 'Unassigned' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Service</span><span>{{ $order->service?->name ?? 'N/A' }}</span></div>
-            @php $pay = $order->paymentDisplay(); @endphp
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Payment</span><span><x-status-badge :status="$pay['status']" :label="$pay['label']" /> <span class="text-xs text-gray-500">{{ ucfirst($order->payment_method ?? 'cash') }}</span></span></div>
-            @if($order->cancel_reason)<div class="flex justify-between border-b pb-2 gap-4"><span class="text-gray-500">Cancel reason</span><span class="text-right">{{ $order->cancel_reason }}</span></div>@endif
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Payment</span><span>{{ ucfirst($order->payment_status) }} ({{ ucfirst($order->payment_method ?? 'N/A') }})</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Created</span><span>{{ $order->created_at->format('M d, Y H:i') }}</span></div>
         </div>
 
@@ -32,42 +32,41 @@
     <div class="lg:col-span-2 space-y-6">
         <div class="bg-white rounded-xl shadow-sm p-6">
             <h3 class="font-semibold text-gray-800 mb-4">Fare Breakdown</h3>
-            @php
-                $order->items_total = $order->lesbuyItems->sum(fn ($i) => (float) ($i->actual_price ?? $i->estimated_price ?? 0) * (float) $i->quantity);
-            @endphp
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-                <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">Items</p>
-                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->items_total, 2) }}</p>
-                </div>
-                <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">Discount</p>
-                    <p class="text-lg font-bold text-gray-800">₱{{ number_format((float) ($order->discount_amount ?? 0), 2) }}</p>
-                </div>
-                <div class="bg-gray-50 rounded-lg p-3 text-center md:col-span-2">
-                    <p class="text-xs text-gray-500">Total charged</p>
-                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->totalAmount(), 2) }}</p>
-                </div>
-            </div>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Estimated</p>
-                    <p class="text-lg font-bold text-gray-800">₱{{ number_format((float) $order->estimated_fare, 2) }}</p>
+                    <p class="text-lg font-bold text-gray-800">₱{{ number_format($order->estimated_fare, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Actual</p>
                     <p class="text-lg font-bold text-green-600">₱{{ number_format($order->actual_fare ?? 0, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">LesGo Share</p>
-                    <p class="text-lg font-bold text-blue-600">₱{{ number_format((float) ($order->platform_share ?? $order->platform_fee), 2) }}</p>
+                    <p class="text-xs text-gray-500">Platform Fee</p>
+                    <p class="text-lg font-bold text-blue-600">₱{{ number_format($order->platform_fee, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
-                    <p class="text-xs text-gray-500">Rider Share</p>
-                    <p class="text-lg font-bold text-purple-600">₱{{ number_format((float) $order->driver_share, 2) }}</p>
+                    <p class="text-xs text-gray-500">Driver Share</p>
+                    <p class="text-lg font-bold text-purple-600">₱{{ number_format($order->driver_share, 2) }}</p>
                 </div>
             </div>
         </div>
+
+        @if($order->fare_breakdown)
+        <section class="rounded-xl bg-white p-6 shadow-sm"><h3 class="mb-4 font-semibold text-gray-800">Detailed fare calculation</h3><dl class="space-y-3 text-sm">
+        @foreach((array) $order->fare_breakdown as $label => $amount)
+        <div class="grid gap-2 sm:grid-cols-2"><dt class="text-gray-500">{{ \Illuminate\Support\Str::headline((string) $label) }}</dt><dd class="whitespace-pre-wrap break-words">{{ is_array($amount) ? json_encode($amount, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) : (is_bool($amount) ? ($amount ? 'Yes' : 'No') : $amount) }}</dd></div>
+        @endforeach
+        </dl></section>
+        @endif
+        @if($order->proof_images)
+        <section class="rounded-xl bg-white p-6 shadow-sm"><h3 class="mb-4 font-semibold text-gray-800">Delivery proof</h3>
+        <div class="grid gap-4 sm:grid-cols-2">
+        @forelse($order->proofImageUrls() as $proofUrl)
+        <a href="{{ $proofUrl }}" target="_blank" rel="noopener noreferrer" class="block"><img src="{{ $proofUrl }}" alt="Order delivery proof {{ $loop->iteration }}" loading="lazy" referrerpolicy="no-referrer" class="max-h-64 w-full rounded-lg border object-contain"><span class="mt-2 block text-sm text-purple-700">Open proof {{ $loop->iteration }}</span></a>
+        @empty<p class="text-sm text-gray-500">Proof records exist, but no supported image link is available.</p>@endforelse
+        </div>@if($order->proof_uploaded_at)<p class="mt-3 text-xs text-gray-500">Uploaded {{ $order->proof_uploaded_at->format('M d, Y H:i') }}</p>@endif</section>
+        @endif
 
         <!-- Update Status -->
         <div class="bg-white rounded-xl shadow-sm p-6">
@@ -77,14 +76,14 @@
                 @method('PATCH')
                 <div class="flex flex-wrap gap-3 items-end">
                     <div class="flex-1 min-w-[200px]">
-                        <select name="status" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                            @foreach(\App\Models\Order::STATUS_LABELS as $s => $label)
-                                <option value="{{ $s }}" {{ $order->status === $s ? 'selected' : '' }}>{{ $label }}</option>
+                        <select aria-label="Order status" name="status" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            @foreach(['pending','accepted','driver_arrived','in_progress','picked_up','completed','cancelled'] as $s)
+                                <option value="{{ $s }}" {{ $order->status === $s ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $s)) }}</option>
                             @endforeach
                         </select>
                     </div>
                     <div class="flex-1 min-w-[200px]">
-                        <input type="text" name="cancel_reason" placeholder="Cancel reason (if cancelling)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        <input type="text" aria-label="Cancellation reason" name="cancel_reason" placeholder="Cancel reason (if cancelling)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                     </div>
                     <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-sm font-medium">Update</button>
                 </div>
@@ -92,21 +91,10 @@
         </div>
 
         <div class="bg-white rounded-xl shadow-sm p-6">
-            <h3 class="font-semibold text-gray-800 mb-4">Proof Images @if(!empty($order->proof_images))<span class="text-xs text-gray-400">({{ count((array) $order->proof_images) }})</span>@endif</h3>
-            @if(!empty($order->proof_images))
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-4 mb-4">
-                    @foreach((array) $order->proof_images as $img)
-                        @php $imgUrl = is_string($img) ? (\Illuminate\Support\Str::startsWith($img, ['http://','https://']) ? $img : \Illuminate\Support\Facades\Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->url($img)) : ''; @endphp
-                        @if($imgUrl)<a href="{{ $imgUrl }}" target="_blank"><img src="{{ $imgUrl }}" alt="Proof" class="h-40 w-full object-cover rounded-lg border"></a>@endif
-                    @endforeach
-                </div>
-                @if($order->proof_uploaded_at)<p class="text-xs text-gray-400 mb-3">Uploaded {{ $order->proof_uploaded_at->diffForHumans() }}</p>@endif
-            @else
-                <p class="text-sm text-gray-400 mb-3">No proof images yet.</p>
-            @endif
+            <h3 class="font-semibold text-gray-800 mb-4">Upload proof images</h3>
             <form method="POST" action="{{ route('admin.orders.proof', $order) }}" enctype="multipart/form-data" class="flex flex-wrap gap-3 items-end">
                 @csrf
-                <div class="flex-1 min-w-[200px]"><input type="file" name="proof_images[]" multiple accept=".jpg,.jpeg,.png,.webp" required class="w-full text-sm border rounded-lg px-3 py-2"></div>
+                <div class="flex-1 min-w-[200px]"><input aria-label="Delivery proof images" type="file" name="proof_images[]" multiple accept=".jpg,.jpeg,.png,.webp" required class="w-full text-sm border rounded-lg px-3 py-2"></div>
                 <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm">Upload Proof</button>
             </form>
         </div>
@@ -131,11 +119,11 @@
             <div class="space-y-4 text-sm">
                 @forelse($order->trackingEvents as $event)
                     <div class="flex gap-3 border-l-2 {{ $event->is_milestone ? 'border-blue-500' : 'border-gray-200' }} pl-4 py-1">
-                        <span class="{{ $event->is_milestone ? 'text-blue-600' : 'text-gray-400' }}"><i class="fas fa-circle text-[8px]"></i></span>
+                        <span class="{{ $event->is_milestone ? 'text-blue-600' : 'text-gray-400' }}"><i aria-hidden="true" class="fas fa-circle text-[8px]"></i></span>
                         <div class="flex-1">
                             <p class="font-medium">{{ $event->event_title }}</p>
                             @if($event->event_description)<p class="text-xs text-gray-500">{{ $event->event_description }}</p>@endif
-                            @if($event->location_address)<p class="text-xs text-gray-500"><i class="fas fa-location-dot mr-1"></i>{{ $event->location_address }}</p>@endif
+                            @if($event->location_address)<p class="text-xs text-gray-500"><i aria-hidden="true" class="fas fa-location-dot mr-1"></i>{{ $event->location_address }}</p>@endif
                         </div>
                         <div class="text-right text-xs text-gray-500"><p>{{ $event->event_time?->format('M d, Y H:i') }}</p><p>{{ $event->user?->name ?? 'System' }}</p></div>
                     </div>

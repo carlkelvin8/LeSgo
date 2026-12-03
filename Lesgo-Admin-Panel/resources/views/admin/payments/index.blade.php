@@ -10,8 +10,8 @@
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search by customer name, email..." value="{{ request('search') }}" />
-        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All', 'pending' => 'Pending', 'paid' => 'Paid', 'failed' => 'Failed', 'refunded' => 'Refunded']" />
-        <x-filter-input name="method" label="Method" type="select" :options="['' => 'All', 'cash' => 'Cash', 'card' => 'Card', 'ewallet' => 'E-Wallet']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['pending' => 'Pending', 'paid' => 'Paid', 'failed' => 'Failed', 'refunded' => 'Refunded']" />
+        <x-filter-input name="method" label="Method" type="select" :options="(['cash' => 'Cash', 'card' => 'Card', 'ewallet' => 'E-Wallet'] + $methods->mapWithKeys(fn ($method) => [$method => str($method)->headline()->toString()])->all())" />
         <x-filter-input name="date_from" label="From" type="date" />
         <x-filter-input name="date_to" label="To" type="date" />
     </x-filter-panel>
@@ -45,7 +45,7 @@
                         </td>
                         <td class="px-6 py-4 text-gray-500 text-xs">{{ $payment->paid_at ? $payment->paid_at->format('M d, Y H:i') : '—' }}</td>
                         <td class="px-6 py-4 text-right">
-                            <a href="{{ route('admin.payments.show', $payment) }}" class="text-blue-600 hover:text-blue-800"><i class="fas fa-eye"></i></a>
+                            <a href="{{ route('admin.payments.show', $payment->getRouteKey()) }}" class="text-blue-600 hover:text-blue-800"><i class="fas fa-eye"></i></a>
                         </td>
                     </tr>
                 @empty

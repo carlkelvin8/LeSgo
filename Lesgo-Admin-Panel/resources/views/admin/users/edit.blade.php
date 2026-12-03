@@ -11,26 +11,46 @@
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Name</label>
-                <input type="text" name="name" value="{{ old('name', $user->name) }}" required
+                <input aria-label="Name" type="text" name="name" value="{{ old('name', $user->name) }}" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                <input type="email" name="email" value="{{ old('email', $user->email) }}" required
+                <input aria-label="Email" type="email" name="email" value="{{ old('email', $user->email) }}" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
+            @unless($user->isAdmin())
+            <div class="mb-4 rounded-lg border border-indigo-100 bg-indigo-50 p-4">
+                <p class="text-sm font-medium text-gray-800">Set a new password</p>
+                <p class="mt-1 text-xs text-gray-600">Leave both fields blank to keep the current password. The user will need to sign in again on their devices.</p>
+                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="password" class="mb-1 block text-sm font-medium text-gray-700">New Password</label>
+                        <input id="password" type="password" name="password" minlength="8" autocomplete="new-password"
+                               class="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label for="password_confirmation" class="mb-1 block text-sm font-medium text-gray-700">Confirm New Password</label>
+                        <input id="password_confirmation" type="password" name="password_confirmation" minlength="8" autocomplete="new-password"
+                               class="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-blue-500">
+                    </div>
+                </div>
+                @error('password') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+            </div>
+            @endunless
+
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Phone Number</label>
-                <input type="text" name="phone_number" value="{{ old('phone_number', $user->phone_number) }}"
+                <input aria-label="Phone Number" type="text" name="phone_number" value="{{ old('phone_number', $user->phone_number) }}"
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Role</label>
-                <select name="role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
-                    @foreach(['customer', 'driver', 'partner', 'admin'] as $role)
+                <select aria-label="Role" name="role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
+                    @foreach(['customer', 'driver', 'partner', 'partner_admin', 'admin'] as $role)
                         <option value="{{ $role }}" {{ old('role', $user->role) === $role ? 'selected' : '' }}>{{ ucfirst($role) }}</option>
                     @endforeach
                 </select>
@@ -38,7 +58,7 @@
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Admin Access Level</label>
-                <select id="admin-role-select" name="admin_role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
+                <select aria-label="Admin Access Level" id="admin-role-select" name="admin_role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
                     <option value="">Not applicable</option>
                     @foreach($adminRoles as $adminRole)
                         <option value="{{ $adminRole->key }}" @selected(old('admin_role', $user->effectiveAdminRole()) === $adminRole->key)>{{ $adminRole->label }}</option>
@@ -48,7 +68,7 @@
             </div>
 
             @php
-                $permissionGroups = collect(config('admin.permissions', []))->groupBy('group');
+                $permissionGroups = collect(config('admin.permissions', []))->groupBy('group', preserveKeys: true);
                 $selectedPerms = old('admin_permissions', $user->admin_permissions ?? []);
                 if (!is_array($selectedPerms)) $selectedPerms = [];
             @endphp
@@ -74,17 +94,19 @@
                     @endforeach
                 </div>
                 <p id="super-admin-note" class="hidden mt-2 text-xs text-purple-600">Super Admin has * — extra permissions not needed.</p>
+                <p id="extra-perms-summary" class="mt-2 text-xs text-gray-500"></p>
+                <a href="{{ route('admin.roles.index') }}" class="mt-1 inline-block text-xs font-medium text-blue-600 hover:text-blue-800" target="_blank">Edit role-level permissions on Roles & Permissions →</a>
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Profile Picture <span class="text-xs font-normal text-gray-500">(croppable to circle)</span></label>
-                @if($user->profile_picture)
+                @if($user->profileImageUrl())
                     <div class="mb-2 flex items-center gap-3">
-                        <img src="{{ \Illuminate\Support\Str::startsWith($user->profile_picture, ['http://','https://']) ? $user->profile_picture : \Illuminate\Support\Facades\Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->url($user->profile_picture) }}" alt="Current" class="w-16 h-16 rounded-full object-cover border">
+                        <img src="{{ $user->profileImageUrl() }}" alt="Current" class="w-16 h-16 rounded-full object-cover border">
                         <label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" name="remove_profile_picture" value="1"> Remove current</label>
                     </div>
                 @endif
-                @php $existingCropUrl = $user->profile_picture ? (\Illuminate\Support\Str::startsWith($user->profile_picture, ['http://','https://']) ? $user->profile_picture : \Illuminate\Support\Facades\Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->url($user->profile_picture)) : null; @endphp
+                @php $existingCropUrl = $user->profileImageUrl(); @endphp
                 <x-admin.profile-picture-cropper :existing-url="$existingCropUrl" input-id="profile_picture_input" hidden-input-id="cropped_profile_picture" preview-id="cropper-preview-img" />
             </div>
 
@@ -111,6 +133,7 @@
     const adminRoleSelect = document.getElementById('admin-role-select');
     const permSection = document.getElementById('admin-permissions-section');
     const superNote = document.getElementById('super-admin-note');
+    const permSummary = document.getElementById('extra-perms-summary');
     const permCheckboxes = [...document.querySelectorAll('.admin-perm-checkbox')];
     const refresh = () => {
         const isAdmin = roleSelect?.value === 'admin';
@@ -121,9 +144,23 @@
             cb.disabled = isSuper && isAdmin;
             cb.closest('label')?.classList.toggle('opacity-50', isSuper && isAdmin);
         });
+        if (permSummary) {
+            if (!isAdmin) {
+                permSummary.textContent = '';
+            } else if (isSuper) {
+                permSummary.textContent = 'Extra permissions are ignored — full access is automatic for Super Admin.';
+            } else {
+                const count = permCheckboxes.filter(cb => cb.checked).length;
+                const roleLabel = adminRoleSelect?.selectedOptions?.[0]?.textContent?.trim() || '';
+                permSummary.textContent = count
+                    ? `${count} extra permission${count !== 1 ? 's' : ''} selected — these will be granted on top of the ${roleLabel} role's permissions.`
+                    : `No extra permissions — access comes only from the ${roleLabel} role's permissions.`;
+            }
+        }
     };
     roleSelect?.addEventListener('change', refresh);
     adminRoleSelect?.addEventListener('change', refresh);
+    permCheckboxes.forEach(cb => cb.addEventListener('change', refresh));
     refresh();
 })();
 </script>

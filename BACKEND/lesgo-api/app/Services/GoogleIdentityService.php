@@ -14,8 +14,11 @@ class GoogleIdentityService
      */
     public function verifyIdToken(string $idToken): ?array
     {
-        $clientId = trim((string) config('services.google.client_id'));
-        if ($clientId === '') {
+        $clientIds = array_values(array_unique(array_filter([
+            trim((string) config('services.google.client_id')),
+            trim((string) config('services.google.mobile_client_id')),
+        ])));
+        if ($clientIds === []) {
             Log::error('Google identity verification is unavailable: GOOGLE_CLIENT_ID is not configured.');
 
             return null;
@@ -41,7 +44,7 @@ class GoogleIdentityService
             }
 
             $audienceMatches = isset($payload['aud'])
-                && hash_equals($clientId, (string) $payload['aud']);
+                && in_array((string) $payload['aud'], $clientIds, true);
             $hasIdentity = ! empty($payload['sub']) && ! empty($payload['email']);
             $emailVerified = filter_var(
                 $payload['email_verified'] ?? false,

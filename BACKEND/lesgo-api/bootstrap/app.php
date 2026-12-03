@@ -13,6 +13,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Trusted proxies are configured in ProxyTrust (app/Support) (called from AppServiceProvider)
+        // so they come from config (works with config:cache) and never trust X-Forwarded-Host.
+
+        // This API has no login page. Without this, an unauthenticated request that does not send
+        // `Accept: application/json` (or carries an empty/invalid bearer token) tried to redirect to
+        // route('login') and returned 500 "Route [login] not defined" instead of 401 — seen on
+        // production. Returning null makes the auth middleware throw a plain 401 (JSON).
+        $middleware->redirectGuestsTo(fn () => null);
+
         // Request ID must run first so all responses carry it
         $middleware->prepend(\App\Http\Middleware\RequestId::class);
 
@@ -24,7 +33,6 @@ return Application::configure(basePath: dirname(__DIR__))
         // Alias middleware for route-specific use
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
-            'signature' => \App\Http\Middleware\ValidateApiSignature::class,
             'throttle.custom' => \App\Http\Middleware\CustomRateLimiter::class,
             'cache.response' => \App\Http\Middleware\CacheResponse::class,
             'origin' => \App\Http\Middleware\ValidateRequestOrigin::class,

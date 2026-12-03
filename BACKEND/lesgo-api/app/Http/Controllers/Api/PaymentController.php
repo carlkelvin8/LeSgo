@@ -4,7 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePaymentRequest;
-use App\Jobs\ProcessPaymentWebhookJob;
+use App\Jobs\ProcessPaymentWebhookEventJob;
+use App\Models\PaymentWebhookEvent;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Services\CacheService;
@@ -211,8 +212,25 @@ class PaymentController extends Controller
 
         $payload = $this->normalizeWebhookPayload($request->all(), $provider);
 
-        // Process synchronously to avoid queue worker dependency on free-tier hosting
-        ProcessPaymentWebhookJob::dispatchSync($provider, $payload);
+        // Persist first, then process: the verified event is stored in a unique-keyed
+        // inbox so redelivery is idempotent and nothing is lost if the worker is down.
+        // On the "sync" queue driver (hosts without a worker) this still runs inline.
+        $event = PaymentWebhookEvent::createOrFirst( // atomic: a concurrent duplicate delivery returns the existing row instead of a unique-violation 500
+            ['provider' => $provider, 'event_key' => PaymentWebhookEvent::keyFor(
+                $provider,
+                $payload,
+                // PayMongo envelope id (evt_…): unique per event and stable across redelivery.
+                $provider === 'paymongo' ? (string) $request->input('data.id', '') : null,
+                (string) $request->getContent(),
+            )],
+            ['payload' => $payload, 'status' => PaymentWebhookEvent::STATUS_RECEIVED, 'received_at' => now()],
+        );
+
+        if ($event->status === PaymentWebhookEvent::STATUS_PROCESSED) {
+            return $this->message('Webhook already processed');
+        }
+
+        ProcessPaymentWebhookEventJob::dispatch($event->id);
 
         return $this->message('Webhook received');
     }

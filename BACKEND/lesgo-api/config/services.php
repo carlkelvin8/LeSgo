@@ -105,6 +105,9 @@ return [
         // OAuth client IDs are public identifiers embedded in the mobile app.
         // Keep the environment override for rotations and other deployments.
         'client_id' => env('GOOGLE_CLIENT_ID', '937689509907-v9sig2gpdnkvera15mv0n2ijc0usalbv.apps.googleusercontent.com'),
+        // The current Play Store build uses this Web client ID. Keep it available
+        // while an older deployment may still have GOOGLE_CLIENT_ID configured.
+        'mobile_client_id' => '937689509907-v9sig2gpdnkvera15mv0n2ijc0usalbv.apps.googleusercontent.com',
     ],
 
     // =========
@@ -143,6 +146,13 @@ return [
     // Phone OTP: local/testing-only fallback that returns the code in the API
     // response when Twilio is not configured (ignored in production).
     // =========
+    // Server-side only. The app never receives this key; it calls /api/v1/assistant/gemini/{model}.
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'models' => ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'],
+        'timeout' => (int) env('GEMINI_TIMEOUT', 25),
+    ],
+
     'otp' => [
         'allow_local_fallback' => (bool) env('OTP_ALLOW_LOCAL_FALLBACK', false),
     ],

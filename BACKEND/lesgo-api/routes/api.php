@@ -94,44 +94,6 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-    // Legacy ping (keep for backward compatibility)
-    Route::get('/ping-legacy', function () {
-        $response = [
-            'message' => 'LeSGo API v1 OK',
-            'timestamp' => now()->toISOString(),
-            'environment' => app()->environment(),
-            'php_version' => PHP_VERSION,
-            'laravel_version' => app()->version(),
-            'server_port' => $_SERVER['SERVER_PORT'] ?? 'unknown',
-            'request_uri' => $_SERVER['REQUEST_URI'] ?? 'unknown',
-        ];
-
-        // Only check database/redis if they're configured
-        if (config('database.default') && config('database.connections.'.config('database.default'))) {
-            try {
-                \DB::connection()->getPdo();
-                $response['database'] = 'connected';
-            } catch (\Exception $e) {
-                $response['database'] = 'not configured or error: '.$e->getMessage();
-            }
-        } else {
-            $response['database'] = 'not configured';
-        }
-
-        if (config('cache.default') === 'redis' && config('database.redis.default')) {
-            try {
-                \Redis::ping();
-                $response['redis'] = 'connected';
-            } catch (\Exception $e) {
-                $response['redis'] = 'not configured or error: '.$e->getMessage();
-            }
-        } else {
-            $response['redis'] = 'not configured';
-        }
-
-        return response()->json($response);
-    });
-
     // AUTH (public + protected) - Stricter rate limiting
     Route::prefix('auth')->middleware('throttle:auth')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
@@ -214,6 +176,11 @@ Route::prefix('v1')->group(function () {
        PROTECTED (ALL BELOW REQUIRE Bearer token)
     ========================= */
     Route::middleware(['auth:sanctum', 'throttle:authenticated', 'origin', 'registration.active'])->group(function () {
+        // In-app assistant: server-side Gemini relay (the API key never ships in the app).
+        Route::post('/assistant/gemini/{model}', [\App\Http\Controllers\Api\AssistantRelayController::class, 'generate'])
+            ->middleware('throttle:assistant')
+            ->where('model', '[A-Za-z0-9.-]+');
+
 
         // Users (admin list/create/delete; self read/update via controller checks)
         Route::middleware('role:admin')->group(function () {
@@ -321,6 +288,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/wallets/my/wallet', [WalletController::class, 'myWallet']);
         Route::get('/wallets/my/transactions', [WalletController::class, 'myTransactions']);
         Route::get('/wallets/my/payouts', [WalletController::class, 'myPayouts']);
+        Route::get('/wallets/my/scheduled-payout', [\App\Http\Controllers\Api\ScheduledPayoutController::class, 'show'])->withoutMiddleware('registration.active');
+        Route::put('/wallets/my/scheduled-payout', [\App\Http\Controllers\Api\ScheduledPayoutController::class, 'update'])->withoutMiddleware('registration.active')->middleware('throttle:10,1,scheduled-payout');
         Route::get('/wallets/my/validation', [WalletController::class, 'myWalletValidation']);
         Route::get('/wallets/my/linked-accounts', [WalletController::class, 'linkedAccounts']);
         Route::post('/wallets/my/linked-accounts', [WalletController::class, 'linkAccount']);
@@ -536,7 +505,6 @@ Route::prefix('v1')->group(function () {
             Route::post('/notifications/{notification}/read', [\App\Http\Controllers\Api\RealtimeController::class, 'markNotificationRead']);
             Route::post('/notifications/read-all', [\App\Http\Controllers\Api\RealtimeController::class, 'markAllNotificationsRead']);
             Route::get('/stats', [\App\Http\Controllers\Api\RealtimeController::class, 'stats']);
-            Route::post('/test-notification', [\App\Http\Controllers\Api\RealtimeController::class, 'testNotification']);
         });
 
         Route::post('/broadcasting/auth', [\App\Http\Controllers\Api\RealtimeController::class, 'broadcastAuth']);

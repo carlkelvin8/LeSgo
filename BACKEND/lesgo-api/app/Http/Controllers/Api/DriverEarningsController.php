@@ -20,7 +20,7 @@ class DriverEarningsController extends Controller
     public function myEarnings(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'period' => 'nullable|in:today,week,month,all',
+            'period' => 'nullable|in:today,week,month,all,last30days',
         ]);
 
         try {

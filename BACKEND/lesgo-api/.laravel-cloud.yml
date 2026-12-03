@@ -53,8 +53,14 @@ environments:
       BROADCAST_CONNECTION: log
 
       # Mail
-      MAIL_MAILER: log
-      MAIL_FROM_ADDRESS: "noreply@lesgo.ph"
+      # Deliver reset codes through SMTP. Configure MAIL_HOST, MAIL_PORT,
+      # MAIL_USERNAME and MAIL_PASSWORD in the deployment environment.
+      MAIL_MAILER: smtp
+      MAIL_HOST: smtp.gmail.com
+      MAIL_PORT: 587
+      MAIL_SCHEME: smtp
+      MAIL_ENCRYPTION: tls
+      MAIL_FROM_ADDRESS: gghsoftware2024@gmail.com
       MAIL_FROM_NAME: "LeSGo"
 
       # Services

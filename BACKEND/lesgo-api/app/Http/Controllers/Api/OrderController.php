@@ -793,8 +793,7 @@ class OrderController extends Controller
                     ->exists()) {
                     return $this->error('You already left this booking. It is with other riders now.', 403);
                 }
-                // Read the locked, persisted profile state. Do not rely on a
-                // potentially cached relationship value during order acceptance.
+                // Use persisted, locked state so a stale relation cannot bypass duty checks.
                 $profile = $user->driverProfile()->lockForUpdate()->first();
                 if (! $profile || $profile->status !== 'active') {
                     return $this->error('Only active drivers can accept orders.', 403);
@@ -958,7 +957,7 @@ class OrderController extends Controller
         }
 
         if (isset($data['payment_status'])) {
-            if (! $user->isAdmin() && ! $user->isPartnerAdmin()) {
+            if (! $user->isAdmin() && ! $this->isMerchantOwner($user)) {
                 return $this->error('Only admin/partner_admin can update payment status.', 403);
             }
             $order->payment_status = $data['payment_status'];
@@ -1068,6 +1067,13 @@ class OrderController extends Controller
 
     // ── Scoping helpers ──────────────────────────────────────────────────────
 
+    /** Legacy merchant accounts must follow the same ownership checks as partner admins. */
+    private function isMerchantOwner($user): bool
+    {
+        return $user->isPartnerAdmin()
+            || (in_array($user->role, ['partner', 'merchant'], true) && $user->partner !== null);
+    }
+
     private function scopedOrdersQuery($user)
     {
         $query = Order::query();
@@ -1083,8 +1089,7 @@ class OrderController extends Controller
         }
 
         if ($user->isDriver()) {
-            // Read fresh profile state; authenticated models may already have a
-            // cached relation from middleware or an earlier status check.
+            // Authenticated models may hold a stale profile relation after a duty toggle.
             $profile = $user->driverProfile()->first();
             $id = $profile?->id;
             if (! $id) {
@@ -1103,8 +1108,6 @@ class OrderController extends Controller
                 return $query->where('driver_id', $id);
             }
 
-            // Keep the open pool out of the app while the rider is off duty.
-            // Assigned orders remain visible so an active delivery can finish.
             if (! $profile || ! (bool) $profile->is_available) {
                 return $query->where('driver_id', $id);
             }
@@ -1133,7 +1136,7 @@ class OrderController extends Controller
             });
         }
 
-        if ($user->isPartnerAdmin()) {
+        if ($this->isMerchantOwner($user)) {
             $id = optional($user->partner)->id;
 
             return $id ? $query->where('partner_id', $id) : $query->whereRaw('1=0');
@@ -1171,7 +1174,7 @@ class OrderController extends Controller
             return (int) $order->driver_id === (int) $driverProfileId
                 || (is_null($order->driver_id) && in_array($order->status, ['pending', 'searching_driver', 'ready_for_pickup']));
         }
-        if ($user->isPartnerAdmin()) {
+        if ($this->isMerchantOwner($user)) {
             return optional($user->partner)->id && (int) $order->partner_id === (int) optional($user->partner)->id;
         }
 
@@ -1264,7 +1267,7 @@ class OrderController extends Controller
         }
 
         // Staff work the store's orders the same way its owner does.
-        if ($user->isPartnerAdmin() || $user->isPartnerStaff()) {
+        if ($this->isMerchantOwner($user) || $user->isPartnerStaff()) {
             $partnerId = $user->workingPartnerId();
             if (! $partnerId || (int) $order->partner_id !== (int) $partnerId) {
                 return false;

@@ -9,8 +9,6 @@ use Throwable;
 
 class AdminRole extends Model
 {
-    private static ?Collection $resolvedDefinitions = null;
-
     protected $table = 'admin_access_roles';
 
     protected $primaryKey = 'key';
@@ -32,31 +30,21 @@ class AdminRole extends Model
         ];
     }
 
-    protected static function booted(): void
-    {
-        static::saved(fn () => static::forgetDefinitionCache());
-        static::deleted(fn () => static::forgetDefinitionCache());
-    }
-
     public static function definitions(): Collection
     {
-        if (static::$resolvedDefinitions instanceof Collection) {
-            return static::$resolvedDefinitions;
-        }
-
         try {
             if (Schema::hasTable('admin_access_roles')) {
                 $roles = static::query()->get()->keyBy('key');
 
                 if ($roles->isNotEmpty()) {
-                    return static::$resolvedDefinitions = $roles;
+                    return $roles;
                 }
             }
         } catch (Throwable $exception) {
             report($exception);
         }
 
-        return static::$resolvedDefinitions = static::configuredDefinitions();
+        return static::configuredDefinitions();
     }
 
     public static function definition(?string $key): ?self
@@ -66,7 +54,7 @@ class AdminRole extends Model
 
     public static function forgetDefinitionCache(): void
     {
-        static::$resolvedDefinitions = null;
+        // Kept for callers on older deployments; definitions are read fresh now.
     }
 
     public function getRouteKeyName(): string

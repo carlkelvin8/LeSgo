@@ -23,8 +23,8 @@ class AppleSignInTest extends TestCase
         config(['services.apple.client_id' => self::CLIENT_ID]);
         Cache::flush();
 
-        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-        openssl_pkey_export($key, $pem);
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => dirname(__DIR__).'/openssl.cnf']);
+        openssl_pkey_export($key, $pem, null, ['config' => dirname(__DIR__).'/openssl.cnf']);
         $this->privateKey = $pem;
         $details = openssl_pkey_get_details($key);
 
@@ -138,8 +138,8 @@ class AppleSignInTest extends TestCase
 
     public function test_revocation_tries_each_bundle_until_apple_accepts_the_code(): void
     {
-        $ec = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
-        openssl_pkey_export($ec, $ecPem);
+        $ec = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1', 'config' => dirname(__DIR__).'/openssl.cnf']);
+        openssl_pkey_export($ec, $ecPem, null, ['config' => dirname(__DIR__).'/openssl.cnf']);
         config([
             'services.apple.team_id' => 'TEAM123456',
             'services.apple.key_id' => 'KEY1234567',

@@ -39,7 +39,7 @@ class StoreOrderRequest extends FormRequest
 
             // Pickup — inline address (required)
             'pickup' => ['required', 'array'],
-            'pickup.address' => ['required', 'string', 'max:255'],
+            'pickup.address' => ['required', 'string', 'max:255', 'not_regex:/^Instance of /'],
             'pickup.lat' => ['required', 'numeric', 'between:-90,90'],
             'pickup.lng' => ['required', 'numeric', 'between:-180,180'],
             'pickup.contact_name' => ['nullable', 'string', 'max:255'],
@@ -47,7 +47,7 @@ class StoreOrderRequest extends FormRequest
 
             // Dropoff — inline address (required)
             'dropoff' => ['required', 'array'],
-            'dropoff.address' => ['required', 'string', 'max:255'],
+            'dropoff.address' => ['required', 'string', 'max:255', 'not_regex:/^Instance of /'],
             'dropoff.lat' => ['required', 'numeric', 'between:-90,90'],
             'dropoff.lng' => ['required', 'numeric', 'between:-180,180'],
             'dropoff.contact_name' => ['nullable', 'string', 'max:255'],

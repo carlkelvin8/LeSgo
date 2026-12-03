@@ -23,6 +23,8 @@ Schedule::command('orders:reassign-stale --timeout=10')->everyFiveMinutes();
 // Process scheduled orders ready for assignment — runs every minute
 Schedule::command('orders:process-scheduled')->everyMinute();
 
+Schedule::command('wallets:process-scheduled-payouts')->everyMinute()->withoutOverlapping();
+
 // Credit LesPay top-ups paid at the gateway whose webhook/confirm was missed.
 Schedule::command('wallets:reconcile-topups --days=3')->everyFiveMinutes()->withoutOverlapping();
 
@@ -51,3 +53,6 @@ Artisan::command('customers:audit-phone-verification', function () {
         ['Linked but unverified', $unverified],
     ]);
 })->purpose('Count existing customers who need phone verification');
+
+// Safety net for the durable webhook inbox: re-dispatch events that were stored but never processed.
+Schedule::command('payments:retry-webhook-events')->everyMinute()->withoutOverlapping();

@@ -22,7 +22,7 @@ class ForgotPasswordController extends Controller
             'email' => ['required', 'email:rfc', 'max:255'],
         ]);
         $email = strtolower(trim($validated['email']));
-        $user = User::where('email', $email)->first();
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         // Keep account existence private from callers.
         if (! $user) {
@@ -41,6 +41,8 @@ class ForgotPasswordController extends Controller
             $this->passwordResetService->invalidate($issued['challenge']);
             Log::error('Failed to send password reset OTP.', [
                 'user_id' => $user->id,
+                'mailer' => config('mail.default'),
+                'exception' => get_class($e),
                 'error' => $e->getMessage(),
             ]);
 

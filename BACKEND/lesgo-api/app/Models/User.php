@@ -105,7 +105,9 @@ class User extends Authenticatable
      */
     public function workingPartnerId(): ?int
     {
-        if ($this->isPartnerAdmin()) {
+        // Legacy merchant accounts (role partner/merchant) own a store the same way.
+        if ($this->isPartnerAdmin()
+            || (in_array($this->role, ['partner', 'merchant'], true) && $this->partner !== null)) {
             return optional($this->partner)->id;
         }
 

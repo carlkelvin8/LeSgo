@@ -216,7 +216,8 @@ class PaymentHardeningTest extends TestCase
             'currency' => 'PHP',
             'provider' => 'paymongo',
             'payment_reference' => $payment->provider_reference,
-            'idempotency_key' => 'cancel-job-test-'.$payment->id,
+            // The column is a UUID; free text only "worked" on SQLite, which has no UUID type.
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
             'status' => 'processing',
             'reason' => 'REQUESTED_BY_CUSTOMER',
         ]);

@@ -1,5 +1,10 @@
 <?php
 
+$reverbConfigured = filled(env('REVERB_APP_KEY'))
+    && filled(env('REVERB_APP_SECRET'))
+    && filled(env('REVERB_APP_ID'))
+    && filled(env('REVERB_HOST'));
+
 return [
 
     /*
@@ -15,7 +20,7 @@ return [
     |
     */
 
-    'default' => env('BROADCAST_CONNECTION', 'reverb'),
+    'default' => env('BROADCAST_CONNECTION', $reverbConfigured ? 'reverb' : 'null'),
 
     /*
     |--------------------------------------------------------------------------

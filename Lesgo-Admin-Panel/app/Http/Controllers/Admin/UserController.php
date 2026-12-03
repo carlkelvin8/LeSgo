@@ -6,98 +6,87 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\AdminRole;
+use App\Models\AuditLog;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
+use App\Support\CsvFormatter;
 use App\Traits\SearchEscaping;
-use Illuminate\Validation\Rule;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 class UserController extends Controller
 {
     use SearchEscaping;
 
-    public function index(Request $request)
+    private function usersQuery(Request $request)
     {
         $query = User::query();
+        if ($request->input('scope') === 'deleted') {
+            $query->onlyTrashed();
+        }
+
+        $phoneStatus = $request->input('phone_status');
+        if ($phoneStatus === 'missing') {
+            $query->where(fn ($q) => $q->whereNull('phone_number')->orWhereRaw("TRIM(phone_number) = ''"));
+        } elseif (in_array($phoneStatus, ['verified', 'unverified'], true)) {
+            $query->whereNotNull('phone_number')->whereRaw("TRIM(phone_number) <> ''");
+            $phoneStatus === 'verified'
+                ? $query->whereNotNull('phone_verified_at')
+                : $query->whereNull('phone_verified_at');
+        }
 
         if ($request->filled('search')) {
             $search = $this->escapeLikePattern($request->search);
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('phone_number', 'like', "%{$search}%");
+                $q->whereRaw($this->searchLikeSql('name'), ["%{$search}%"])
+                    ->orWhereRaw($this->searchLikeSql('email'), ["%{$search}%"])
+                    ->orWhereRaw($this->searchLikeSql('phone_number'), ["%{$search}%"]);
             });
         }
 
         if ($request->filled('role')) {
-            $query->where('role', $request->role);
+            $query->where(function ($q) use ($request) {
+                $q->where('role', $request->role);
+                if ($request->role === 'partner') {
+                    $q->orWhere('role', 'partner_admin');
+                }
+            });
         }
 
         if ($request->filled('status')) {
             $query->where('is_active', $request->status === 'active');
         }
 
-        $users = $query->latest()->paginate(20)->withQueryString();
+        return $query;
+    }
+
+    public function index(Request $request)
+    {
+        $query = $this->usersQuery($request);
+        $users = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();
 
         return view('admin.users.index', compact('users'));
     }
 
-    public function show(User $user)
+    public function show(Request $request, User $user)
     {
-        $user->load(['driverProfile', 'orders' => function ($q) {
-            $q->latest()->take(10);
-        }]);
+        $user->load([
+            'driverProfile',
+            'orders' => function ($q) {
+                $q->latest()->take(10);
+            },
+        ]);
 
-        return view('admin.users.show', compact('user'));
-    }
+        $identityVerifications = $request->user()->hasAdminPermission('verifications.manage')
+            ? $user->documentVerifications()->where('document_type', 'valid_id')->latest()->get()
+            : collect();
+        $selfie = $identityVerifications->first()?->metadata['selfie_url'] ?? null;
+        $selfieUrl = $user->profileImageUrl()
+            ?: (is_string($selfie) ? \App\Services\MediaUrlService::publicUrl($selfie) : null);
 
-    public function sendPasswordResetOtp(User $user)
-    {
-        if ($user->isAdmin()) {
-            return back()->withErrors(['password_reset' => 'Admin accounts must use the admin password recovery flow.']);
-        }
-
-        if (! filled($user->email)) {
-            return back()->withErrors(['password_reset' => 'This account does not have an email address for password recovery.']);
-        }
-
-        $apiBaseUrl = rtrim((string) config('services.lesgo_api.base_url'), '/');
-        if ($apiBaseUrl === '') {
-            return back()->withErrors(['password_reset' => 'Password reset is not configured. Set LESGO_API_BASE_URL to the API for this environment.']);
-        }
-
-        try {
-            $response = Http::acceptJson()
-                ->asJson()
-                ->connectTimeout(5)
-                ->timeout(15)
-                ->post($apiBaseUrl.'/v1/auth/forgot-password/send-otp', [
-                    'email' => $user->email,
-                ]);
-        } catch (\Throwable $exception) {
-            Log::warning('Admin-triggered password reset OTP request failed.', [
-                'target_user_id' => $user->id,
-                'admin_user_id' => request()->user()?->id,
-                'exception' => $exception::class,
-            ]);
-
-            return back()->withErrors(['password_reset' => 'Could not contact the password recovery service. Please try again later.']);
-        }
-
-        if (! $response->successful() || $response->json('success') !== true) {
-            Log::warning('Admin-triggered password reset OTP was rejected by the API.', [
-                'target_user_id' => $user->id,
-                'admin_user_id' => request()->user()?->id,
-                'status' => $response->status(),
-            ]);
-
-            return back()->withErrors(['password_reset' => 'The password recovery service could not send a code right now. Please try again later.']);
-        }
-
-        return back()->with('success', 'If this email is registered, a password reset code has been sent to '.$user->email.'.');
+        return view('admin.users.show', compact('user', 'identityVerifications', 'selfieUrl'));
     }
 
     public function create()
@@ -109,6 +98,8 @@ class UserController extends Controller
     {
         $validated = $request->validated();
 
+        $permsIgnored = false;
+
         if ($validated['role'] !== 'admin') {
             $validated['admin_role'] = null;
             $validated['admin_permissions'] = null;
@@ -117,6 +108,7 @@ class UserController extends Controller
             $perms = array_values(array_unique(array_intersect($permissionKeys, $validated['admin_permissions'] ?? [])));
             $validated['admin_permissions'] = empty($perms) ? null : $perms;
             if (($validated['admin_role'] ?? null) === 'super_admin') {
+                $permsIgnored = ! empty($perms);
                 $validated['admin_permissions'] = null;
             }
         }
@@ -139,9 +131,12 @@ class UserController extends Controller
         $validated['is_active'] = true;
 
         User::create($validated);
+        app(\App\Services\DashboardService::class)->flushCache();
 
         return redirect()->route('admin.users.index')
-            ->with('success', 'User created successfully.');
+            ->with($permsIgnored ? 'warning' : 'success', $permsIgnored
+                ? 'User created. Extra permissions were ignored — Super Admin always has full access.'
+                : 'User created successfully.');
     }
 
     public function edit(User $user)
@@ -155,19 +150,41 @@ class UserController extends Controller
     public function update(UpdateUserRequest $request, User $user)
     {
         $validated = $request->validated();
+        $newPassword = $validated['password'] ?? null;
+        unset($validated['password']);
+
+        if (filled($newPassword) && ($user->isAdmin() || $validated['role'] === 'admin')) {
+            return back()->withInput($request->except(['password', 'password_confirmation']))->withErrors([
+                'password' => 'Use the administrator password recovery flow for admin accounts.',
+            ]);
+        }
+
+        $passwordChanged = filled($newPassword);
+        if ($passwordChanged) {
+            $validated['password'] = Hash::make($newPassword);
+            if (Schema::hasColumn('users', 'password_changed_at')) {
+                $validated['password_changed_at'] = now();
+            }
+        }
+
+        $permsIgnored = false;
 
         if ($validated['role'] !== 'admin') {
             $validated['admin_role'] = null;
             $validated['admin_permissions'] = null;
         } else {
-            // Normalize admin_permissions: only keep valid keys, de-dupe, null if empty
-            if (array_key_exists('admin_permissions', $validated)) {
-                $permissionKeys = array_keys(config('admin.permissions', []));
-                $perms = array_values(array_unique(array_intersect($permissionKeys, $validated['admin_permissions'] ?? [])));
-                $validated['admin_permissions'] = empty($perms) ? null : $perms;
+            // Unchecked checkboxes are absent from the request — always resolve from raw input
+            // so clearing all extra permissions actually stores null instead of keeping old values
+            $rawPerms = $request->input('admin_permissions');
+            if (! is_array($rawPerms)) {
+                $rawPerms = [];
             }
+            $permissionKeys = array_keys(config('admin.permissions', []));
+            $perms = array_values(array_unique(array_intersect($permissionKeys, $rawPerms)));
+            $validated['admin_permissions'] = empty($perms) ? null : $perms;
             // Super admin always has '*' – don't store extra perms that confuse hasAdminPermission
             if (($validated['admin_role'] ?? $user->admin_role) === 'super_admin') {
+                $permsIgnored = ! empty($perms);
                 $validated['admin_permissions'] = null;
             }
         }
@@ -176,7 +193,10 @@ class UserController extends Controller
         $croppedStored = null;
         if ($request->filled('cropped_profile_picture') && str_starts_with($request->input('cropped_profile_picture'), 'data:image')) {
             if ($user->profile_picture) {
-                try { Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture); } catch (\Throwable $e) {}
+                try {
+                    Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture);
+                } catch (\Throwable $e) {
+                }
             }
             $croppedStored = $this->storeCroppedImage($request->input('cropped_profile_picture'));
         }
@@ -184,12 +204,18 @@ class UserController extends Controller
             $validated['profile_picture'] = $croppedStored;
         } elseif ($request->hasFile('profile_picture')) {
             if ($user->profile_picture) {
-                try { Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture); } catch (\Throwable $e) {}
+                try {
+                    Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture);
+                } catch (\Throwable $e) {
+                }
             }
             $validated['profile_picture'] = $request->file('profile_picture')->store('profile-pictures', config('filesystems.default') === 's3' ? 's3' : 'public');
         } elseif ($request->boolean('remove_profile_picture')) {
             if ($user->profile_picture) {
-                try { Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture); } catch (\Throwable $e) {}
+                try {
+                    Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->delete($user->profile_picture);
+                } catch (\Throwable $e) {
+                }
             }
             $validated['profile_picture'] = null;
         } else {
@@ -198,76 +224,66 @@ class UserController extends Controller
         unset($validated['remove_profile_picture'], $validated['cropped_profile_picture']);
 
         if ($user->is($request->user()) && ($validated['role'] !== 'admin' || ! $request->boolean('is_active'))) {
-            return back()->withInput()->withErrors(['role' => 'You cannot remove your own admin access or deactivate your own account.']);
+            return back()->withInput($request->except(['password', 'password_confirmation']))
+                ->withErrors(['role' => 'You cannot remove your own admin access or deactivate your own account.']);
         }
 
         if ($this->wouldRemoveLastSuperAdmin($user, $validated['role'], $validated['admin_role'], $request->boolean('is_active'))) {
-            return back()->withInput()->withErrors(['admin_role' => 'At least one active super administrator must remain.']);
+            return back()->withInput($request->except(['password', 'password_confirmation']))
+                ->withErrors(['admin_role' => 'At least one active super administrator must remain.']);
         }
 
         $oldPerms = $user->admin_permissions;
-        // A new number has not been verified by anyone yet.
-        if (array_key_exists('phone_number', $validated)
-            && trim((string) $validated['phone_number']) !== trim((string) $user->phone_number)) {
+        $user->fill($validated);
+        if ($user->isDirty('phone_number')) {
             $user->phone_verified_at = null;
         }
-        $user->update($validated);
+        $user->save();
+        app(\App\Services\DashboardService::class)->flushCache();
+
+        if ($passwordChanged) {
+            $user->forceFill(['remember_token' => null])->save();
+
+            if (Schema::hasTable('personal_access_tokens')) {
+                DB::table('personal_access_tokens')
+                    ->where('tokenable_type', User::class)
+                    ->where('tokenable_id', $user->id)
+                    ->delete();
+            }
+
+            if (Schema::hasTable('refresh_tokens')) {
+                DB::table('refresh_tokens')
+                    ->where('user_id', $user->id)
+                    ->whereNull('revoked_at')
+                    ->update(['revoked_at' => now()]);
+            }
+
+            if (Schema::hasTable('sessions') && Schema::hasColumn('sessions', 'user_id')) {
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            }
+        }
 
         // Audit max level
         try {
             if (($oldPerms ?? null) !== ($validated['admin_permissions'] ?? null) || ($user->wasChanged('admin_role'))) {
-                \App\Models\AuditLog::create([
+                AuditLog::create([
                     'user_id' => $request->user()?->id,
                     'action' => 'update_user_permissions',
-                    'resource_type' => User::class,
-                    'resource_id' => $user->id,
+                    'auditable_type' => User::class,
+                    'auditable_id' => $user->id,
                     'old_values' => ['admin_role' => $user->getOriginal('admin_role'), 'admin_permissions' => $oldPerms],
                     'new_values' => ['admin_role' => $validated['admin_role'] ?? null, 'admin_permissions' => $validated['admin_permissions'] ?? null],
                     'ip_address' => $request->ip(),
                     'user_agent' => $request->userAgent(),
-                    'occurred_at' => now(),
                 ]);
             }
-        } catch (\Throwable $e) {}
-
-        return redirect()->route('admin.users.show', $user)
-            ->with('success', 'User updated successfully.');
-    }
-
-    /**
-     * Mark the user's current phone number as verified, e.g. after an admin
-     * confirmed it by calling the user. Recorded in the audit log.
-     */
-    public function verifyPhone(Request $request, User $user)
-    {
-        if (trim((string) $user->phone_number) === '') {
-            return back()->withErrors(['user' => 'This user has no phone number to verify.']);
-        }
-
-        if ($user->phone_verified_at) {
-            return back()->with('success', 'Phone number is already verified.');
-        }
-
-        $user->forceFill(['phone_verified_at' => now()])->save();
-
-        try {
-            \App\Models\AuditLog::create([
-                'user_id' => $request->user()?->id,
-                'action' => 'verify_phone',
-                'event_type' => 'phone_verified_by_admin',
-                'event_category' => 'data_modification',
-                'resource_type' => User::class,
-                'resource_id' => $user->id,
-                'old_values' => ['phone_verified_at' => null],
-                'new_values' => ['phone_number' => $user->phone_number, 'phone_verified_at' => $user->phone_verified_at?->toIso8601String()],
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'occurred_at' => now(),
-            ]);
         } catch (\Throwable $e) {
         }
 
-        return back()->with('success', 'Phone number marked as verified.');
+        return redirect()->route('admin.users.show', $user)
+            ->with($permsIgnored ? 'warning' : 'success', $permsIgnored
+                ? 'Extra permissions were ignored — Super Admin always has full access.'
+                : 'User updated successfully.');
     }
 
     public function toggleStatus(User $user)
@@ -318,11 +334,12 @@ class UserController extends Controller
         $deleted = 0;
         $skipped = 0;
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($users, &$deleted, &$skipped) {
+        DB::transaction(function () use ($users, &$deleted, &$skipped) {
             foreach ($users as $user) {
                 // Bulk deletion is intentionally limited to non-admin accounts.
                 if ($user->isAdmin() || $user->is(auth()->user())) {
                     $skipped++;
+
                     continue;
                 }
 
@@ -341,28 +358,11 @@ class UserController extends Controller
 
     public function export(Request $request)
     {
-        $query = User::query();
-
-        if ($request->filled('search')) {
-            $search = $this->escapeLikePattern($request->search);
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('phone_number', 'like', "%{$search}%");
-            });
-        }
-
-        if ($request->filled('role')) {
-            $query->where('role', $request->role);
-        }
-
-        if ($request->filled('status')) {
-            $query->where('is_active', $request->status === 'active');
-        }
+        $query = $this->usersQuery($request);
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="users_export_' . now()->format('Y-m-d_His') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="users_export_'.now()->format('Y-m-d_His').'.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -374,11 +374,11 @@ class UserController extends Controller
                 foreach ($users as $user) {
                     fputcsv($file, [
                         $user->id,
-                        $user->name,
-                        $user->email,
-                        $user->phone_number ?? '',
-                        $user->role,
-                        $user->admin_role ?? '',
+                        CsvFormatter::cell($user->name),
+                        CsvFormatter::cell($user->email),
+                        CsvFormatter::cell($user->phone_number ?? ''),
+                        CsvFormatter::cell($user->role),
+                        CsvFormatter::cell($user->admin_role ?? ''),
                         $user->is_active ? 'Active' : 'Inactive',
                         $user->created_at->format('Y-m-d H:i:s'),
                     ]);
@@ -424,14 +424,19 @@ class UserController extends Controller
         try {
             // data:image/jpeg;base64,...
             $parts = explode(',', $dataUrl, 2);
-            if (count($parts) !== 2) return null;
+            if (count($parts) !== 2) {
+                return null;
+            }
             $meta = $parts[0];
             $base64 = $parts[1];
             $ext = str_contains($meta, 'png') ? 'png' : (str_contains($meta, 'webp') ? 'webp' : 'jpg');
             $data = base64_decode($base64, true);
-            if (!$data) return null;
-            $filename = 'profile-pictures/cropped_' . uniqid() . '.' . $ext;
+            if (! $data) {
+                return null;
+            }
+            $filename = 'profile-pictures/cropped_'.uniqid().'.'.$ext;
             Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->put($filename, $data);
+
             return $filename;
         } catch (\Throwable $e) {
             return null;

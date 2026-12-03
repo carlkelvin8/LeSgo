@@ -114,6 +114,17 @@ class MerchantCustomerSafetyTest extends TestCase
         $this->assertTrue(UserBlock::where('blocker_id', $partner->user_id)->where('blocked_id', $customer->id)->exists());
     }
 
+    public function test_legacy_merchant_owner_roles_can_report_too(): void
+    {
+        $partner = $this->merchant();
+        $partner->user->update(['role' => 'merchant']);
+        $order = $this->orderFor($partner);
+
+        $this->actingAs($partner->user->fresh(), 'sanctum')
+            ->postJson("/api/v1/orders/{$order->id}/report-customer", ['reason' => 'other'])
+            ->assertCreated();
+    }
+
     public function test_report_requires_a_known_reason(): void
     {
         $partner = $this->merchant();

@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**", "hardening/**", "release/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-sqlite:
+    name: PHPUnit (fast, in-memory SQLite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.4"
+          # sodium is required by lcobucci/jwt (kreait/firebase-php); openssl by the Apple sign-in tests.
+          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, intl, gd, zip, sodium, openssl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      # phpunit.xml pins APP_ENV/APP_KEY/DB/queue/fee/OTP settings, so no .env file is needed.
+      - run: php artisan test
+
+  test-postgres:
+    # Production runs PostgreSQL 15 (cloud.yml). Several bugs only appear on PostgreSQL
+    # (uuid columns, timestamptz session time zone, aborted-transaction semantics, MySQL-only
+    # SQL functions), so the whole suite also runs here, plus the multi-process race tests.
+    name: PHPUnit + concurrency tests (PostgreSQL 15)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lesgo_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_DATABASE: lesgo_test
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DATABASE_URL: ""
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_pgsql, pgsql, bcmath, intl, gd, zip, sodium, openssl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Full suite on PostgreSQL
+        run: php artisan test --exclude-group concurrency
+      - name: Multi-process races (order acceptance, withdrawals, settlement, duplicate webhooks)
+        run: php artisan test --group concurrency
+
+  security:
+    name: Dependency audit + production preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, intl, gd, zip, sodium
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Fail on known vulnerabilities in composer.lock
+        # Advisories still fail the build. Abandoned packages (doctrine/annotations, required directly,
+        # no advisory) are listed but do not fail it; replacing one is a separate dependency change.
+        run: composer audit --locked --abandoned=report
+      - name: Fail if the lock file is out of date with composer.json
+        # A stale lock is an error (non-zero exit); style warnings are not.
+        run: composer validate --no-check-publish
+      - name: Production configuration guard (safe values only)
+        env:
+          APP_ENV: production
+          APP_DEBUG: "false"
+          APP_URL: https://api.example.com
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: pgsql
+          CORS_ALLOWED_ORIGINS: https://admin.example.com
+        run: php artisan lesgo:preflight

@@ -10,27 +10,27 @@
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Name</label>
-                <input type="text" name="name" value="{{ old('name') }}" required
+                <input aria-label="Name" type="text" name="name" value="{{ old('name') }}" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                <input type="email" name="email" value="{{ old('email') }}" required
+                <input aria-label="Email" type="email" name="email" value="{{ old('email') }}" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Phone Number</label>
-                <input type="text" name="phone_number" value="{{ old('phone_number') }}"
+                <input aria-label="Phone Number" type="text" name="phone_number" value="{{ old('phone_number') }}"
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Role</label>
-                <select name="role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
+                <select aria-label="Role" name="role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
                     <option value="">Select Role</option>
-                    @foreach(['customer', 'driver', 'partner', 'admin'] as $role)
+                    @foreach(['customer', 'driver', 'partner', 'partner_admin', 'admin'] as $role)
                         <option value="{{ $role }}" {{ old('role') === $role ? 'selected' : '' }}>{{ ucfirst($role) }}</option>
                     @endforeach
                 </select>
@@ -38,7 +38,7 @@
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Admin Access Level</label>
-                <select id="admin-role-select-create" name="admin_role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
+                <select aria-label="Admin Access Level" id="admin-role-select-create" name="admin_role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
                     <option value="">Not applicable</option>
                     @foreach($adminRoles as $adminRole)
                         <option value="{{ $adminRole->key }}" @selected(old('admin_role') === $adminRole->key)>{{ $adminRole->label }}</option>
@@ -48,7 +48,7 @@
             </div>
 
             @php
-                $permissionGroups = collect(config('admin.permissions', []))->groupBy('group');
+                $permissionGroups = collect(config('admin.permissions', []))->groupBy('group', preserveKeys: true);
                 $selectedPerms = old('admin_permissions', []);
                 if (!is_array($selectedPerms)) $selectedPerms = [];
             @endphp
@@ -78,7 +78,7 @@
 
             <div class="mb-4">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
-                <input type="password" name="password" required
+                <input aria-label="Password" type="password" name="password" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 
@@ -89,7 +89,7 @@
 
             <div class="mb-6">
                 <label class="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
-                <input type="password" name="password_confirmation" required
+                <input aria-label="Confirm Password" type="password" name="password_confirmation" required
                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
             </div>
 

@@ -197,27 +197,9 @@ class TwilioVerifyService
      */
     private function normalizePhoneNumber(string $phone): string
     {
-        // Remove all non-digit characters
-        $digits = preg_replace('/\D/', '', $phone);
-
-        // Handle Philippine numbers
-        if (strlen($digits) === 11 && str_starts_with($digits, '09')) {
-            // Convert 09XXXXXXXXX to +639XXXXXXXXX
-            return '+63' . substr($digits, 1);
-        }
-
-        // Handle numbers that already have country code but no +
-        if (strlen($digits) > 10 && !str_starts_with($phone, '+')) {
-            return '+' . $digits;
-        }
-
-        // If it already starts with +, return as is
-        if (str_starts_with($phone, '+')) {
-            return $phone;
-        }
-
-        // Default: assume it needs + prefix
-        return '+' . $digits;
+        // One normalizer for the whole backend (rate limits, attempt counters, proofs and
+        // the number Twilio actually verifies) so they can never disagree.
+        return \App\Support\PhoneNumber::e164($phone);
     }
 
     /**
