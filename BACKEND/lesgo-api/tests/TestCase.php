@@ -12,6 +12,15 @@ abstract class TestCase extends BaseTestCase
 {
     use RefreshDatabase;
 
+    /** Boot the app, then refuse to continue if the DB is not a local/CI test database. */
+    public function createApplication()
+    {
+        $app = parent::createApplication();
+        TestDatabaseGuard::assertSafe($app);
+
+        return $app;
+    }
+
     // ── Auth helpers ──────────────────────────────────────────────────────────
 
     protected function actingAsRole(string $role): User

@@ -3,10 +3,6 @@
 @section('header', 'Rider Subscriptions & Registration Fees')
 
 @section('content')
-<div class="bg-purple-50 rounded-xl p-4 mb-6">
-    <h3 class="font-semibold text-purple-900">Partner Annual Registration Fee — ₱1,000 / year</h3>
-    <p class="text-sm text-purple-800 mt-1">Fixed annual pricing. Admins can waive one year from the partner details page or fee details.</p>
-</div>
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <div class="flex items-start justify-between gap-4 mb-4">
         <div>

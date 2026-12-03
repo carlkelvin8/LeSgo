@@ -34,11 +34,10 @@ class PartnerRenewalExemptionTest extends TestCase
         ], $overrides));
     }
 
-    public function test_admin_can_exempt_a_long_time_partner_whose_renewal_is_overdue(): void
+    public function test_admin_can_exempt_a_paid_long_time_partner(): void
     {
         $admin = $this->admin();
         $fee = $this->merchantFee();
-        $this->assertTrue($fee->fresh()->annualRenewalDue());
 
         $this->actingAs($admin)
             ->post(route('admin.registration-fees.exempt-renewal', $fee), ['reason' => 'Partner since 2022'])
@@ -46,18 +45,17 @@ class PartnerRenewalExemptionTest extends TestCase
 
         $fee->refresh();
         $this->assertTrue($fee->is_grandfathered);
-        $this->assertFalse($fee->annualRenewalDue());
-        $this->assertTrue($fee->isFeeSatisfied());
+        $this->assertSame(RegistrationFeePayment::PAYMENT_PAID, $fee->payment_status);
         $this->assertSame('Partner since 2022', $fee->metadata['renewal_exemption']['reason']);
         $this->assertSame($admin->id, $fee->metadata['renewal_exemption']['exempted_by']);
     }
 
-    public function test_exempting_an_unpaid_partner_waives_the_fee_and_it_is_never_renewed(): void
+    public function test_exempting_an_unpaid_partner_waives_the_fee_without_approving_them(): void
     {
         $fee = $this->merchantFee([
             'payment_status' => RegistrationFeePayment::PAYMENT_UNPAID,
             'payment_date' => null,
-            'activated_at' => now()->subYears(3),
+            'application_status' => RegistrationFeePayment::APP_PENDING,
         ]);
 
         $this->actingAs($this->admin())
@@ -65,11 +63,9 @@ class PartnerRenewalExemptionTest extends TestCase
             ->assertSessionHas('success');
 
         $fee->refresh();
+        $this->assertTrue($fee->is_grandfathered);
         $this->assertSame(RegistrationFeePayment::PAYMENT_WAIVED, $fee->payment_status);
-        $this->assertNull($fee->registration_expires_at);
-
-        $this->artisan('registration-fees:renew-partners')->assertSuccessful();
-        $this->assertSame(RegistrationFeePayment::PAYMENT_WAIVED, $fee->fresh()->payment_status);
+        $this->assertSame(RegistrationFeePayment::APP_PENDING, $fee->application_status);
     }
 
     public function test_riders_cannot_be_exempted(): void
@@ -90,5 +86,26 @@ class PartnerRenewalExemptionTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertFalse($fee->fresh()->is_grandfathered);
+    }
+
+    public function test_partner_page_offers_the_exemption_until_it_is_applied(): void
+    {
+        $this->withoutVite();
+        $admin = $this->admin();
+        $fee = $this->merchantFee();
+        $partner = Partner::create([
+            'user_id' => $fee->user_id,
+            'name' => 'Exempt Test Partner',
+            'slug' => 'exempt-test-partner',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.partners.show', $partner))
+            ->assertOk()->assertSee('Exempt from Annual Renewal');
+
+        $fee->update(['is_grandfathered' => true]);
+
+        $this->actingAs($admin)->get(route('admin.partners.show', $partner))
+            ->assertOk()->assertDontSee('Exempt from Annual Renewal');
     }
 }

@@ -17,11 +17,6 @@
         'accepted' => 'bg-blue-100 text-blue-700',
         'driver_arrived' => 'bg-blue-100 text-blue-700',
         'picked_up' => 'bg-indigo-100 text-indigo-700',
-        'scheduled' => 'bg-blue-100 text-blue-700',
-        'searching_driver' => 'bg-yellow-100 text-yellow-700',
-        'ready_for_pickup' => 'bg-indigo-100 text-indigo-700',
-        'driver_arrived_at_pickup' => 'bg-blue-100 text-blue-700',
-        'in_transit' => 'bg-indigo-100 text-indigo-700',
         'open' => 'bg-blue-100 text-blue-700',
         'inactive' => 'bg-gray-100 text-gray-600',
         'draft' => 'bg-gray-100 text-gray-600',
@@ -44,6 +39,7 @@
         'super_admin' => 'bg-red-100 text-red-700',
         'driver' => 'bg-blue-100 text-blue-700',
         'partner' => 'bg-green-100 text-green-700',
+        'partner_admin' => 'bg-green-100 text-green-700',
         'customer' => 'bg-gray-100 text-gray-600',
         'operations' => 'bg-orange-100 text-orange-700',
         // Revenue types
@@ -61,10 +57,21 @@
         'unverified' => 'bg-yellow-100 text-yellow-700',
     ];
     $color = $colors[$status] ?? 'bg-gray-100 text-gray-700';
+    // Dark-mode translucent backgrounds + lighter text per base hue.
+    $darkColor = match (true) {
+        str_contains($color, 'green') => 'dark:bg-green-500/15 dark:text-green-300',
+        str_contains($color, 'red') => 'dark:bg-red-500/15 dark:text-red-300',
+        str_contains($color, 'yellow') => 'dark:bg-yellow-500/15 dark:text-yellow-300',
+        str_contains($color, 'blue') => 'dark:bg-blue-500/15 dark:text-blue-300',
+        str_contains($color, 'purple') => 'dark:bg-purple-500/15 dark:text-purple-300',
+        str_contains($color, 'orange') => 'dark:bg-orange-500/15 dark:text-orange-300',
+        str_contains($color, 'indigo') => 'dark:bg-indigo-500/20 dark:text-indigo-300',
+        default => 'dark:bg-gray-500/20 dark:text-gray-300',
+    };
     $displayLabel = $label ?: str_replace('_', ' ', ucfirst($status));
 @endphp
 
-<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium {{ $color }}">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium {{ $color }} {{ $darkColor }}">
     @if($dot)
         <span class="w-1.5 h-1.5 rounded-full {{ str_contains($color, 'green') ? 'bg-green-500' : (str_contains($color, 'red') ? 'bg-red-500' : (str_contains($color, 'yellow') ? 'bg-yellow-500' : (str_contains($color, 'blue') ? 'bg-blue-500' : (str_contains($color, 'purple') ? 'bg-purple-500' : (str_contains($color, 'orange') ? 'bg-orange-500' : (str_contains($color, 'indigo') ? 'bg-indigo-500' : 'bg-gray-500')))))) }}"></span>
     @endif

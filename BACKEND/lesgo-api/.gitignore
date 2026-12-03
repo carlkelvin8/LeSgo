@@ -25,3 +25,8 @@ Thumbs.db
 
 # Dev/test scripts (not for production)
 /scripts/dev/
+
+# Environment files with real values must never be committed (use *.example templates)
+.env.docker
+.env.security
+.env.*.local

@@ -17,7 +17,7 @@ class MobileConfigController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'google_web_client_id' => config('services.google.client_id'),
+                'google_web_client_id' => config('services.google.mobile_client_id', config('services.google.client_id')),
                 'google_maps_api_key' => config('services.google_maps.api_key'),
                 'firebase' => [
                     'project_id' => $firebase['project_id'] ?? null,

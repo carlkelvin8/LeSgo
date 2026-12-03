@@ -3,52 +3,21 @@
 @section('header', 'User Details')
 
 @section('actions')
-@if(auth()->user()->hasAdminPermission('users.manage'))
+@if(auth()->user()->hasAdminPermission('users.manage') && ! $user->trashed())
 <a href="{{ route('admin.users.edit', $user) }}" class="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-edit mr-1"></i> Edit</a>
-@unless($user->isAdmin())
-<form method="POST" action="{{ route('admin.users.password-reset-otp', $user) }}" class="inline" onsubmit="return confirm(@js('Send a password reset code to '.$user->email.'? The code will go to the user’s registered email and expire after 10 minutes.'))">
-    @csrf
-    <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm">
-        <i class="fas fa-key mr-1"></i> Send Password Reset OTP
-    </button>
-</form>
-@endunless
-@unless($user->is(auth()->user()))
-<button type="button" class="bg-{{ $user->is_active ? 'red' : 'green' }}-500 hover:bg-{{ $user->is_active ? 'red' : 'green' }}-600 text-white px-4 py-2 rounded-lg text-sm"
-    x-data
-    @click="$dispatch('confirm-modal', {
-        title: '{{ $user->is_active ? 'Deactivate' : 'Activate' }} User',
-        message: 'Are you sure you want to {{ $user->is_active ? 'deactivate' : 'activate' }} {{ addslashes($user->name) }}?',
-        confirmText: '{{ $user->is_active ? 'Deactivate' : 'Activate' }}',
-        confirmClass: '{{ $user->is_active ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700' }}',
-        onConfirm: () => {
-            const form = document.createElement('form');
-            form.method = 'POST';
-            form.action = '{{ route('admin.users.toggle', $user) }}';
-            const i1=document.createElement('input');i1.type='hidden';i1.name='_token';i1.value='{{ csrf_token() }}';form.appendChild(i1);
-            document.body.appendChild(form);
-            form.submit();
-        }
-    })">
-    <i class="fas fa-{{ $user->is_active ? 'ban' : 'check' }} mr-1"></i> {{ $user->is_active ? 'Deactivate' : 'Activate' }}
-</button>
-<button type="button" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm"
-    x-data
-    @click="$dispatch('confirm-modal', {
-        title: 'Delete User',
-        message: 'Delete {{ addslashes($user->name) }}? This user will no longer be able to access their account.',
-        confirmText: 'Delete',
-        onConfirm: () => {
-            const form = document.createElement('form');
-            form.method = 'POST';
-            form.action = '{{ route('admin.users.destroy', $user) }}';
-            const i1=document.createElement('input');i1.type='hidden';i1.name='_token';i1.value='{{ csrf_token() }}';form.appendChild(i1);const i2=document.createElement('input');i2.type='hidden';i2.name='_method';i2.value='DELETE';form.appendChild(i2);
-            document.body.appendChild(form);
-            form.submit();
-        }
-    })">
-    <i class="fas fa-trash mr-1"></i> Delete
-</button>
+@unless($user->is(auth()->user()) || $user->trashed())
+<x-confirm-action :action="route('admin.users.toggle', $user)"
+    :title="($user->is_active ? 'Deactivate' : 'Activate').' User'"
+    :message="($user->is_active ? 'Deactivate ' : 'Activate ').$user->name.'?'"
+    :confirm-text="$user->is_active ? 'Deactivate' : 'Activate'"
+    class="rounded-lg bg-amber-600 px-4 py-2 text-sm text-white">
+    {{ $user->is_active ? 'Deactivate' : 'Activate' }}
+</x-confirm-action>
+<x-confirm-action :action="route('admin.users.destroy', $user)" method="DELETE"
+    title="Delete User" :message="'Delete '.$user->name.'? They will lose account access.'"
+    confirm-text="Delete" class="rounded-lg bg-red-600 px-4 py-2 text-sm text-white">
+    Delete
+</x-confirm-action>
 @endunless
 @endif
 @endsection
@@ -58,8 +27,8 @@
     <!-- Profile Card -->
     <div class="bg-white rounded-xl shadow-sm p-6">
         <div class="text-center">
-            @if($user->profile_picture)
-                <img src="{{ \Illuminate\Support\Str::startsWith($user->profile_picture, ['http://','https://']) ? $user->profile_picture : \Illuminate\Support\Facades\Storage::disk(config('filesystems.default') === 's3' ? 's3' : 'public')->url($user->profile_picture) }}" alt="{{ $user->name }}" class="w-20 h-20 rounded-full object-cover mx-auto mb-4 border">
+            @if($selfieUrl)
+                <img src="{{ $selfieUrl }}" alt="{{ $user->name }}" class="w-20 h-20 rounded-full object-cover mx-auto mb-4 border">
             @else
                 <div class="w-20 h-20 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-2xl mx-auto mb-4">
                     {{ substr($user->name, 0, 1) }}
@@ -68,26 +37,15 @@
             <h3 class="text-xl font-bold text-gray-800">{{ $user->name }}</h3>
             <p class="text-gray-500">{{ $user->email }}</p>
             <x-status-badge :status="$user->role" />
+            @if($user->trashed())
+                <p class="mt-2 text-sm text-gray-500">Deleted account</p>
+            @endif
         </div>
         <div class="mt-6 space-y-3 text-sm">
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Phone</span>
-                <span class="text-gray-800 text-right">
-                    {{ $user->phone_number ?? '-' }}
-                    @if($user->phone_number)
-                        <span class="ml-1"><x-status-badge :status="$user->phone_verified_at ? 'verified' : 'unverified'" /></span>
-                    @endif
-                </span>
+                <span class="text-gray-800"><x-user-phone :user="$user" /></span>
             </div>
-            @if($user->phone_number && ! $user->phone_verified_at && auth()->user()->hasAdminPermission('users.manage'))
-            <form method="POST" action="{{ route('admin.users.verify-phone', $user) }}" class="text-right -mt-1"
-                onsubmit="return confirm(@js('Mark '.$user->phone_number.' as verified? Only do this after confirming the number belongs to '.$user->name.'.'))">
-                @csrf
-                <button type="submit" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium">
-                    <i class="fas fa-check-circle mr-1"></i> Verify phone number
-                </button>
-            </form>
-            @endif
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Role</span>
                 <span class="text-gray-800">{{ ucfirst($user->role) }} @if($user->isAdmin()) ({{ $user->adminRoleLabel() }}) @endif</span>
@@ -146,6 +104,68 @@
                 <div><p class="text-gray-500">License</p><p class="font-medium">{{ $user->driverProfile->license_number ?? '-' }}</p></div>
             </div>
         </div>
+        @endif
+
+        @if(auth()->user()->hasAdminPermission('verifications.manage'))
+        <!-- Identity Documents -->
+        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+            <div class="px-6 py-4 border-b">
+                <h3 class="font-semibold text-gray-800"><i class="fas fa-id-card mr-2 text-purple-600"></i>Identity Documents</h3>
+            </div>
+            <div class="p-6 space-y-6">
+                @forelse($identityVerifications as $verification)
+                    <section class="space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p class="font-medium text-gray-800">Government ID</p>
+                                <p class="text-xs text-gray-500">Submitted {{ ($verification->submitted_at ?? $verification->created_at)?->format('M d, Y') ?? 'date unavailable' }}</p>
+                            </div>
+                            <x-status-badge :status="$verification->status" />
+                        </div>
+
+                        @php
+                            $documentUrls = collect($verification->document_urls ?? [])
+                                ->filter(function ($url) {
+                                    return is_string($url) && trim($url) !== '';
+                                })
+                                ->map(fn ($path) => \App\Services\MediaUrlService::publicUrl($path))
+                                ->filter();
+                        @endphp
+                        @if($documentUrls->isNotEmpty())
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                @foreach($documentUrls as $index => $documentUrl)
+                                    @php
+                                        $extension = strtolower(pathinfo(parse_url($documentUrl ?? '', PHP_URL_PATH) ?? '', PATHINFO_EXTENSION));
+                                        $isImage = in_array($extension, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'], true);
+                                    @endphp
+                                    @if($documentUrl)
+                                        <a href="{{ $documentUrl }}" target="_blank" rel="noopener noreferrer" class="group block rounded-lg border border-gray-200 p-3 hover:border-blue-400 hover:shadow-sm">
+                                            @if($isImage)
+                                                <img src="{{ $documentUrl }}" alt="Government ID image {{ $index + 1 }}" class="w-full h-48 object-contain bg-gray-50 rounded">
+                                            @else
+                                                <div class="h-48 flex flex-col items-center justify-center gap-3 rounded bg-gray-50 text-gray-500">
+                                                    <i class="fas {{ $extension === 'pdf' ? 'fa-file-pdf text-red-500' : 'fa-file-alt' }} text-4xl"></i>
+                                                    <span class="text-sm">{{ $extension === 'pdf' ? 'PDF document' : 'Document attachment' }}</span>
+                                                </div>
+                                            @endif
+                                            <span class="mt-3 inline-flex items-center gap-2 text-sm font-medium text-blue-600 group-hover:text-blue-800">
+                                                <i class="fas fa-external-link-alt text-xs"></i>
+                                                Open ID {{ $index === 0 ? 'Front' : ($index === 1 ? 'Back' : 'Attachment '.($index + 1)) }}
+                                            </span>
+                                        </a>
+                                    @endif
+                                @endforeach
+                            </div>
+                        @else
+                            <p class="text-sm text-gray-500">No ID files were attached to this verification.</p>
+                        @endif
+                    </section>
+                @empty
+                    <p class="text-sm text-gray-500">No identity documents uploaded.</p>
+                @endforelse
+            </div>
+        </div>
+
         @endif
 
         <!-- Recent Orders -->

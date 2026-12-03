@@ -9,8 +9,11 @@ class GoogleIdentityVerifier
 {
     public function verify(string $token): ?array
     {
-        $clientId = config('services.google.client_id');
-        if (!$clientId) {
+        $clientIds = array_values(array_unique(array_filter([
+            config('services.google.client_id'),
+            config('services.google.mobile_client_id'),
+        ])));
+        if ($clientIds === []) {
             return null;
         }
         try {
@@ -19,7 +22,7 @@ class GoogleIdentityVerifier
                 return null;
             }
             $identity = $response->json();
-            if (!is_array($identity) || ($identity['aud'] ?? null) !== $clientId
+            if (!is_array($identity) || !in_array((string) ($identity['aud'] ?? ''), $clientIds, true)
                 || empty($identity['sub']) || empty($identity['email'])
                 || !filter_var($identity['email_verified'] ?? false, FILTER_VALIDATE_BOOL)) {
                 return null;

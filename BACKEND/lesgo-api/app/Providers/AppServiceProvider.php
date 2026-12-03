@@ -27,12 +27,35 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->guardProductionConfiguration();
+        \App\Support\ProxyTrust::configure();
         $this->configureObjectStorage();
+        $this->configureTestingSqliteMathFunctions();
         $this->configureModels();
         $this->configureRateLimiting();
         $this->configurePolicies();
         $this->configureGates();
         $this->configureQueryLogging();
+    }
+
+    /**
+     * Refuse to serve HTTP traffic with an unsafe production configuration.
+     * Console commands (migrations, config:cache during build) are not blocked;
+     * run `php artisan lesgo:preflight` in the deploy pipeline instead.
+     */
+    protected function guardProductionConfiguration(): void
+    {
+        if (! app()->isProduction() || app()->runningInConsole()) {
+            return;
+        }
+
+        $problems = \App\Support\ProductionGuard::requestBlockingProblems();
+
+        if ($problems !== []) {
+            Log::critical('Unsafe production configuration', ['problems' => $problems]);
+
+            throw new \RuntimeException('Unsafe production configuration: '.implode(' ', $problems));
+        }
     }
 
     /**
@@ -112,6 +135,27 @@ class AppServiceProvider extends ServiceProvider
         }
 
         return (string) $value;
+    }
+
+    /**
+     * SQLite omits the trigonometric functions used by the nearby-driver
+     * distance query. Register them only for isolated SQLite test runs.
+     */
+    protected function configureTestingSqliteMathFunctions(): void
+    {
+        if (! app()->environment('testing') || config('database.default') !== 'sqlite') {
+            return;
+        }
+
+        $pdo = DB::connection()->getPdo();
+        if (! method_exists($pdo, 'sqliteCreateFunction')) {
+            return;
+        }
+
+        $pdo->sqliteCreateFunction('radians', static fn ($degrees) => deg2rad((float) $degrees), 1);
+        $pdo->sqliteCreateFunction('sin', static fn ($value) => sin((float) $value), 1);
+        $pdo->sqliteCreateFunction('cos', static fn ($value) => cos((float) $value), 1);
+        $pdo->sqliteCreateFunction('acos', static fn ($value) => acos((float) $value), 1);
     }
 
     /**

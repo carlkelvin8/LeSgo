@@ -34,17 +34,22 @@ class ProcessScheduledOrders extends Command
 
         $this->info('🔍 Checking for scheduled orders ready to be assigned...');
 
-        // Find all scheduled orders where scheduled_delivery_time has passed
+        // Find scheduled orders whose time has passed, but only within the catch-up window: an order
+        // scheduled days ago (e.g. while the scheduler was not running) must not be dispatched to
+        // riders now. Those are left for review (`lesgo:scheduler-backlog`). See config/scheduler.php.
+        $cutoff = \App\Support\SchedulerWindow::backlogCutoff();
         $orders = Order::where('status', 'scheduled')
-            ->where(function ($query) {
+            ->where(function ($query) use ($cutoff) {
                 // Handle both scheduled_delivery_time and scheduled_at
-                $query->where(function ($q) {
+                $query->where(function ($q) use ($cutoff) {
                     $q->whereNotNull('scheduled_delivery_time')
-                        ->where('scheduled_delivery_time', '<=', now());
-                })->orWhere(function ($q) {
+                        ->where('scheduled_delivery_time', '<=', now())
+                        ->where('scheduled_delivery_time', '>=', $cutoff);
+                })->orWhere(function ($q) use ($cutoff) {
                     $q->whereNull('scheduled_delivery_time')
                         ->whereNotNull('scheduled_at')
-                        ->where('scheduled_at', '<=', now());
+                        ->where('scheduled_at', '<=', now())
+                        ->where('scheduled_at', '>=', $cutoff);
                 });
             })
             ->get();

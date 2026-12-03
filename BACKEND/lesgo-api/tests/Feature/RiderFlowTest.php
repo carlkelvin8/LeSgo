@@ -207,20 +207,18 @@ class RiderFlowTest extends TestCase
             ->assertJsonPath('data.driver_id', $this->driverProfile->id);
     }
 
-    public function test_off_duty_driver_cannot_accept_order(): void
+    public function test_off_duty_driver_cannot_see_or_accept_open_orders(): void
     {
         $this->driverProfile->update(['is_available' => false]);
-        $this->assertFalse($this->driverProfile->fresh()->is_available);
         $this->driver->wallet()->create(['balance' => 100]);
         $this->actingAs($this->driver, 'sanctum');
 
-        $ordersResponse = $this->getJson('/api/v1/orders')->assertOk();
-        $orders = collect($ordersResponse->json('data.data') ?? $ordersResponse->json('data'));
+        $response = $this->getJson('/api/v1/orders')->assertOk();
+        $orders = collect($response->json('data.data') ?? $response->json('data'));
         $this->assertNull($orders->firstWhere('id', $this->order->id));
 
-        $response = $this->patchJson("/api/v1/orders/{$this->order->id}/status", ['status' => 'accepted']);
-        $response->assertForbidden();
-
+        $this->patchJson("/api/v1/orders/{$this->order->id}/status", ['status' => 'accepted'])
+            ->assertForbidden();
         $this->assertNull($this->order->fresh()->driver_id);
         $this->assertDatabaseCount('wallet_transactions', 0);
     }
@@ -547,7 +545,7 @@ class RiderFlowTest extends TestCase
         $this->assertEquals($readyAt->toISOString(), $this->order->fresh()->ready_for_pickup_at->toISOString());
     }
 
-    public function test_merchant_can_mark_ready_after_rider_arrives_without_regressing_rider_status(): void
+    public function test_merchant_can_mark_ready_after_rider_arrives_without_regressing_status(): void
     {
         $merchant = User::factory()->create(['role' => 'partner_admin']);
         $partner = \App\Models\Partner::factory()->create(['user_id' => $merchant->id]);
@@ -561,7 +559,7 @@ class RiderFlowTest extends TestCase
         $this->assertNotNull($this->order->fresh()->ready_for_pickup_at);
     }
 
-    public function test_driver_cannot_pick_up_partner_order_before_merchant_marks_it_ready(): void
+    public function test_driver_cannot_pick_up_partner_order_before_merchant_marks_ready(): void
     {
         $merchant = User::factory()->create(['role' => 'partner_admin']);
         $partner = \App\Models\Partner::factory()->create(['user_id' => $merchant->id]);
@@ -570,17 +568,6 @@ class RiderFlowTest extends TestCase
         $this->actingAs($this->driver, 'sanctum')->patchJson("/api/v1/orders/{$this->order->id}/status", ['status' => 'picked_up'])
             ->assertStatus(409);
         $this->assertSame('accepted', $this->order->fresh()->status);
-    }
-
-    public function test_merchant_cannot_cancel_order_after_driver_is_assigned(): void
-    {
-        $merchant = User::factory()->create(['role' => 'partner_admin']);
-        $partner = \App\Models\Partner::factory()->create(['user_id' => $merchant->id]);
-        $this->order->update(['partner_id' => $partner->id, 'driver_id' => $this->driverProfile->id, 'status' => 'ready_for_pickup']);
-        $this->payAndApprove($merchant);
-        $this->actingAs($merchant, 'sanctum')->patchJson("/api/v1/orders/{$this->order->id}/status", ['status' => 'cancelled'])
-            ->assertForbidden();
-        $this->assertSame('ready_for_pickup', $this->order->fresh()->status);
     }
 
     public function test_merchant_cannot_cancel_after_pickup(): void
@@ -602,5 +589,16 @@ class RiderFlowTest extends TestCase
         ]);
 
         $response->assertStatus(403);
+    }
+
+    public function test_merchant_cannot_cancel_order_after_driver_is_assigned(): void
+    {
+        $merchant = User::factory()->create(['role' => 'partner_admin']);
+        $partner = \App\Models\Partner::factory()->create(['user_id' => $merchant->id]);
+        $this->order->update(['partner_id' => $partner->id, 'driver_id' => $this->driverProfile->id, 'status' => 'ready_for_pickup']);
+        $this->payAndApprove($merchant);
+        $this->actingAs($merchant, 'sanctum')->patchJson("/api/v1/orders/{$this->order->id}/status", ['status' => 'cancelled'])
+            ->assertForbidden();
+        $this->assertSame('ready_for_pickup', $this->order->fresh()->status);
     }
 }

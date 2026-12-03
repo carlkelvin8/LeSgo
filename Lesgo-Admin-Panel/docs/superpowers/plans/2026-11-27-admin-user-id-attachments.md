@@ -37,11 +37,11 @@
 - Consumes: Existing `User::documentVerifications()` relation, `User::profileImageUrl()`, and `MediaUrlService::publicUrl()`.
 - Produces: The User Details page displays the profile selfie and each `valid_id` file with a preview/link and empty state when no IDs exist.
 
-- [ ] Load `documentVerifications` with the user in `UserController::show`, newest first, without changing existing driver/order loading.
-- [ ] In the User Details view, use the existing profile image URL first; if absent, resolve `metadata.selfie_url` from the latest `valid_id` verification. Keep the current initial placeholder when both are absent.
-- [ ] Add an “Identity Documents” card on User Details. For each `valid_id` verification, resolve every `document_urls` entry through `MediaUrlService::publicUrl`; show image previews for non-PDF image files and a link to open every original file in a new tab with safe `rel` attributes.
-- [ ] Preserve verification status and submitted date in the card, and show a clear empty state when the user has no uploaded ID record.
-- [ ] Review the changed controller/view and inspect the diff for URL fallback, PDF handling, and the empty state. Do not run tests unless requested.
+- [x] Load `documentVerifications` with the user in `UserController::show`, newest first, without changing existing driver/order loading.
+- [x] In the User Details view, use the existing profile image URL first; if absent, resolve `metadata.selfie_url` from the latest `valid_id` verification. Keep the current initial placeholder when both are absent.
+- [x] Add an “Identity Documents” card on User Details. For each `valid_id` verification, resolve every `document_urls` entry through `MediaUrlService::publicUrl`; show image previews for non-PDF image files and a link to open every original file in a new tab with safe `rel` attributes.
+- [x] Preserve verification status and submitted date in the card, and show a clear empty state when the user has no uploaded ID record.
+- [x] Review the changed controller/view and inspect the diff for URL fallback, PDF handling, and the empty state. Do not run tests unless requested.
 
 ### Task 2: Remove the redundant Business Type edit control
 
@@ -52,5 +52,5 @@
 - Consumes: Existing `category` form field and the Partner Edit form submission.
 - Produces: Partner Edit shows Category without a Business Type input; no backend or stored data changes.
 
-- [ ] Remove the Business Type label and input from the form, keeping Legal Name and Category available and correctly spaced.
-- [ ] Review the form diff to confirm no `business_type` input is submitted and no backend/schema changes were introduced. Do not run tests unless requested.
+- [x] Remove the Business Type label and input from the form, keeping Legal Name and Category available and correctly spaced.
+- [x] Review the form diff to confirm no `business_type` input is submitted and no backend/schema changes were introduced. Do not run tests unless requested.

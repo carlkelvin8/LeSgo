@@ -8,37 +8,6 @@ use Illuminate\Support\Facades\DB;
 
 class RegistrationFeeService
 {
-    public static function ensureMerchantFee(User $user): RegistrationFeePayment
-    {
-        $fee = RegistrationFeePayment::firstOrCreate(
-            ['user_id' => $user->id, 'account_type' => RegistrationFeePayment::TYPE_MERCHANT],
-            [
-                'amount' => RegistrationFeePayment::PARTNER_ANNUAL_FEE,
-                'currency' => 'PHP',
-                'idempotency_key' => 'reg-fee-'.$user->id.'-merchant',
-                'paymongo_reference' => 'reg-fee-'.$user->id.'-merchant-'.\Illuminate\Support\Str::uuid(),
-                'payment_status' => RegistrationFeePayment::PAYMENT_UNPAID,
-                'application_status' => RegistrationFeePayment::APP_PENDING,
-                'is_active' => false,
-            ],
-        );
-        $fee->renewAnnualFeeIfDue();
-        DB::transaction(function () use ($fee) {
-            $locked = RegistrationFeePayment::whereKey($fee->id)->lockForUpdate()->firstOrFail();
-            if (in_array($locked->payment_status, ['unpaid', 'failed', 'expired'], true)
-                && (float) $locked->amount !== RegistrationFeePayment::PARTNER_ANNUAL_FEE) {
-                $locked->update([
-                    'amount' => RegistrationFeePayment::PARTNER_ANNUAL_FEE,
-                    'paymongo_checkout_id' => null,
-                    'checkout_url' => null,
-                    'paymongo_reference' => 'reg-fee-'.$locked->user_id.'-merchant-'.\Illuminate\Support\Str::uuid(),
-                ]);
-            }
-        });
-
-        return $fee->fresh(['approver', 'waivedBy']);
-    }
-
     public static function approveApplication(RegistrationFeePayment $payment, User $admin): RegistrationFeePayment
     {
         return DB::transaction(function () use ($payment, $admin) {
@@ -77,7 +46,6 @@ class RegistrationFeeService
     {
         return DB::transaction(function () use ($payment, $admin, $reason) {
             $locked = RegistrationFeePayment::where('id', $payment->id)->lockForUpdate()->firstOrFail();
-            $locked->renewAnnualFeeIfDue();
             if ($locked->isPaid()) {
                 throw new \DomainException('A paid registration fee cannot be changed to waived.');
             }
@@ -109,7 +77,6 @@ class RegistrationFeeService
     {
         return DB::transaction(function () use ($payment, $admin, $reason) {
             $locked = RegistrationFeePayment::where('id', $payment->id)->lockForUpdate()->firstOrFail();
-            $locked->renewAnnualFeeIfDue();
 
             if ($locked->isPaid()) {
                 throw new \DomainException('A paid registration fee cannot be changed to waived.');
@@ -147,7 +114,7 @@ class RegistrationFeeService
 
     /**
      * Long-time partners: exempt a merchant from the annual renewal without approving the application.
-     * Grandfathering clears the renewal date; an unpaid fee is waived (no renewal cycle) so activation holds.
+     * The API clears the renewal date for grandfathered fees; an unpaid fee is waived so activation holds.
      */
     public static function exemptFromAnnualRenewal(RegistrationFeePayment $payment, User $admin, ?string $reason = null): RegistrationFeePayment
     {

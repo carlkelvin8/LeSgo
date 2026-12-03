@@ -1,0 +1,6 @@
+# Minimal OpenSSL config so key generation in tests works on machines (Windows PHP)
+# that have no system openssl.cnf. Used only by tests.
+[req]
+default_bits = 2048
+distinguished_name = req_distinguished_name
+[req_distinguished_name]

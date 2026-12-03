@@ -10,7 +10,9 @@
 
 @section('content')
 @php
-    $selectedPermissions = old('permissions', $adminRole->permissions ?? []);
+    $dbPerms = $adminRole->permissions ?? [];
+    $oldPerms = old('permissions');
+    $selectedPermissions = is_array($oldPerms) ? $oldPerms : $dbPerms;
     $hasFullAccess = in_array('*', $selectedPermissions, true);
 @endphp
 
@@ -45,11 +47,16 @@
             <i class="fas fa-lock mt-0.5"></i>
             <p>Super Admin always has full access. Its permissions are protected to make sure the system cannot lose its highest-level administrator.</p>
         </div>
+    @else
+        <div class="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-700">
+            <i class="fas fa-circle-info mr-2"></i><strong id="live-selected-count">{{ count($selectedPermissions) }}</strong> of {{ count($permissionGroups->collapse()) }} permissions selected, including required permissions.
+        </div>
     @endif
 
-    <form method="POST" action="{{ route('admin.roles.update', $adminRole) }}" class="space-y-5">
+    <form method="POST" action="{{ route('admin.roles.update', $adminRole) }}" class="space-y-5" id="permissions-form">
         @csrf
         @method('PUT')
+        <input type="hidden" name="select_all_flag" id="select-all-flag" value="0">
 
         @foreach($permissionGroups as $group => $permissions)
             <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -63,7 +70,7 @@
                             $isChecked = $hasFullAccess || in_array($key, $selectedPermissions, true) || $isRequired;
                             $isDisabled = $adminRole->is_protected || $isRequired;
                         @endphp
-                        <label for="permission-{{ str_replace('.', '-', $key) }}" class="flex gap-3 bg-white p-5 {{ $isDisabled ? 'cursor-default' : 'cursor-pointer hover:bg-blue-50/40' }}">
+                        <label class="flex gap-3 bg-white p-5 {{ $isDisabled ? 'cursor-default' : 'cursor-pointer hover:bg-blue-50/40' }}">
                             <input
                                 id="permission-{{ str_replace('.', '-', $key) }}"
                                 type="checkbox"
@@ -94,6 +101,9 @@
         @unless($adminRole->is_protected)
             <div class="sticky bottom-4 flex flex-col-reverse gap-3 rounded-xl border border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-end">
                 <a href="{{ route('admin.roles.index') }}" class="inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50">Cancel</a>
+                <button type="submit" name="select_all_flag" value="1" class="inline-flex items-center justify-center gap-2 rounded-lg bg-purple-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-purple-700" title="Save with all 24 permissions (bypasses JS)">
+                    <i class="fas fa-check-double"></i> Select all & Save
+                </button>
                 <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700">
                     <i class="fas fa-save"></i> Save permissions
                 </button>
@@ -108,23 +118,40 @@
 <script>
     (() => {
         const button = document.getElementById('toggle-all-permissions');
-        const checkboxes = [...document.querySelectorAll('.permission-checkbox:not(:disabled)')];
+        const liveCount = document.getElementById('live-selected-count');
+        const flag = document.getElementById('select-all-flag');
+        const form = document.getElementById('permissions-form');
+        const getCheckboxes = () => [...document.querySelectorAll('.permission-checkbox:not(:disabled)')];
 
-        const refreshButton = () => {
-            const allSelected = checkboxes.length > 0 && checkboxes.every((checkbox) => checkbox.checked);
-            button.innerHTML = allSelected
+        const refresh = () => {
+            const boxes = getCheckboxes();
+            const checked = boxes.filter(c => c.checked).length + document.querySelectorAll('.permission-checkbox:disabled:checked').length;
+            if (liveCount) liveCount.textContent = checked;
+            const allSelected = boxes.length > 0 && boxes.every(c => c.checked);
+            if (button) button.innerHTML = allSelected
                 ? '<i class="fas fa-xmark"></i> Clear optional'
                 : '<i class="fas fa-check-double"></i> Select all';
+            if (flag) flag.value = allSelected ? '1' : '0';
         };
 
         button?.addEventListener('click', () => {
-            const shouldSelect = !checkboxes.every((checkbox) => checkbox.checked);
-            checkboxes.forEach((checkbox) => checkbox.checked = shouldSelect);
-            refreshButton();
+            const boxes = getCheckboxes();
+            const shouldSelect = !boxes.every(c => c.checked);
+            boxes.forEach(c => { c.checked = shouldSelect; c.dispatchEvent(new Event('change', {bubbles:true})); });
+            if (flag) flag.value = shouldSelect ? '1' : '0';
+            refresh();
         });
 
-        checkboxes.forEach((checkbox) => checkbox.addEventListener('change', refreshButton));
-        refreshButton();
+        document.addEventListener('change', (e) => {
+            if (e.target.classList.contains('permission-checkbox')) refresh();
+        });
+        refresh();
+        form?.addEventListener('submit', () => {
+            const boxes = getCheckboxes();
+            const vals = [...document.querySelectorAll('input[name=\"permissions[]\"]')].filter(i => i.type==='hidden' || i.checked).map(i => i.value);
+            console.log('Submitting', vals.length, vals);
+            if (flag) flag.value = boxes.every(c => c.checked) ? '1' : '0';
+        });
     })();
 </script>
 @endsection

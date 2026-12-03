@@ -33,11 +33,6 @@ class UserFactory extends Factory
         ];
     }
 
-    public function driver(): static
-    {
-        return $this->state(['role' => 'driver']);
-    }
-
     /**
      * Indicate that the model's email address should be unverified.
      */
@@ -45,6 +40,17 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
+        ]);
+    }
+
+    /**
+     * Indicate that the user is a driver/rider.
+     */
+    public function driver(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => 'driver',
+            'is_active' => true,
         ]);
     }
 }

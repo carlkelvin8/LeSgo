@@ -28,6 +28,11 @@ return [
 
     'env' => env('APP_ENV', 'production'),
 
+    // Keep demo accounts opt-in so production deployments never create
+    // predictable test logins unless a dedicated preview environment enables
+    // them explicitly.
+    'seed_test_accounts' => (bool) env('SEED_TEST_ACCOUNTS', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Debug Mode
@@ -66,6 +71,10 @@ return [
     */
 
     'timezone' => 'UTC',
+
+    // Reverse proxies whose X-Forwarded-For/-Proto/-Port headers are trusted ("*" or comma list).
+    // See ProxyTrust (app/Support). Empty = forwarded headers ignored.
+    'trusted_proxies' => env('TRUSTED_PROXIES', ''),
 
     'max_json_body_bytes' => (int) env('MAX_JSON_BODY_BYTES', 2 * 1024 * 1024),
 

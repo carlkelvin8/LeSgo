@@ -16,7 +16,7 @@ class UpdateOrderStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Models\Order::STATUS_LABELS))],
+            'status' => 'required|in:pending,accepted,driver_arrived,in_progress,picked_up,completed,cancelled',
             'cancel_reason' => 'required_if:status,cancelled|nullable|string|max:1000',
         ];
     }

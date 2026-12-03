@@ -5,7 +5,7 @@ type: web
 
 # Runtime
 runtime:
-  php: "8.2"
+  php: "8.4"
   extensions:
     - pdo
     - pdo_pgsql
@@ -24,6 +24,7 @@ build:
   - php artisan config:cache
   - php artisan route:cache
   - php artisan migrate --force
+  - if [ "${SEED_TEST_ACCOUNTS:-false}" = "true" ]; then php artisan db:seed --force; fi
 
 # Web server
 web:
@@ -55,7 +56,10 @@ variables:
     APP_NAME: LeSGo
     APP_ENV: production
     APP_DEBUG: false
-    APP_KEY: base64:JdLZOIyWhtB3TAPOaNmg+OmXlQtpa7X3uqAug/EhHC4=
+    # APP_KEY is a secret: set it in the Laravel Cloud environment variables, never in this file.
+    # This branch is the requested Laravel Cloud test environment. Keep demo
+    # accounts opt-in and seed them only from this branch's deployment build.
+    SEED_TEST_ACCOUNTS: "true"
     
     # Database will be auto-configured by Laravel Cloud
     DB_CONNECTION: pgsql
@@ -64,6 +68,15 @@ variables:
     CACHE_STORE: redis
     SESSION_DRIVER: redis
     QUEUE_CONNECTION: redis
+
+    # Mail delivery. SMTP credentials must be configured as deployment secrets.
+    MAIL_MAILER: smtp
+    MAIL_HOST: smtp.gmail.com
+    MAIL_PORT: 587
+    MAIL_SCHEME: smtp
+    MAIL_ENCRYPTION: tls
+    MAIL_FROM_ADDRESS: gghsoftware2024@gmail.com
+    MAIL_FROM_NAME: LeSGo
     
     # Logging
     LOG_CHANNEL: stderr

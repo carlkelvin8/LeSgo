@@ -17,30 +17,30 @@ class DatabaseSeeder extends Seeder
     {
         // User::factory(10)->create();
 
-        // Known-password development admin: never create it on a deployed
-        // environment (matches Lesgo-API, which is what production runs).
-        if (app()->environment('local', 'testing')) {
+        // Never create the known-password development admin on a deployed
+        // environment. It is only useful in local and automated test runs.
+        if (app()->environment(['local', 'testing'])) {
             User::firstOrCreate(
                 ['email' => 'admin@lesgo.test'],
                 [
-                    'name'              => 'Admin User',
+                    'name' => 'Admin User',
                     'email_verified_at' => now(),
-                    'password'          => \Illuminate\Support\Facades\Hash::make('admin123'),
-                    'remember_token'    => \Illuminate\Support\Str::random(10),
-                    'role'              => 'admin',
-                    'phone_number'      => '+639000000001',
+                    'password' => \Illuminate\Support\Facades\Hash::make('admin123'),
+                    'remember_token' => \Illuminate\Support\Str::random(10),
+                    'role' => 'admin',
+                    'phone_number' => '+639000000001',
                 ]
             );
         }
 
-        // Known-password test merchant/rider: never create them outside local/testing.
-        if (app()->environment('local', 'testing')) {
-            $this->call(E2ETestAccountsSeeder::class);
+        // These known-password accounts must only exist in an isolated preview
+        // or local environment. Leave SEED_TEST_ACCOUNTS unset in production.
+        if (config('app.seed_test_accounts')) {
+            $this->call(TestMerchantSeeder::class); // refuses on its own in production
         }
 
-        // Other seeders disabled per request — retain admin account only
+        // Other catalog/content seeders remain disabled per request.
         // $this->call([
-        //     TestMerchantSeeder::class,
         //     CustomerSeeder::class,
         //     ServiceSeeder::class,
         //     RestaurantSeeder::class,

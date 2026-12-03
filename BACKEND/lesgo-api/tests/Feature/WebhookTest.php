@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\AutoAssignDriverJob;
 use App\Jobs\NotifyNearbyDriversNewOrderJob;
+use App\Jobs\ProcessPaymentWebhookEventJob;
 use App\Jobs\ProcessPaymentWebhookJob;
 use App\Models\Order;
 use App\Models\Payment;
@@ -47,7 +48,8 @@ class WebhookTest extends TestCase
             'status' => 'PAID',
         ], ['X-CALLBACK-TOKEN' => 'correct-token'])->assertStatus(200);
 
-        Queue::assertPushed(ProcessPaymentWebhookJob::class);
+        Queue::assertPushed(ProcessPaymentWebhookEventJob::class);
+        $this->assertDatabaseHas('payment_webhook_events', ['provider' => 'xendit', 'status' => 'received']);
     }
 
     public function test_xendit_webhook_rejected_with_wrong_token(): void
@@ -69,7 +71,8 @@ class WebhookTest extends TestCase
             'status' => 'PAID',
         ], ['X-CALLBACK-TOKEN' => 'correct-token'])->assertStatus(200);
 
-        Queue::assertPushed(ProcessPaymentWebhookJob::class);
+        Queue::assertPushed(ProcessPaymentWebhookEventJob::class);
+        $this->assertDatabaseHas('payment_webhook_events', ['provider' => 'xendit', 'status' => 'received']);
     }
 
     public function test_webhook_job_marks_payment_as_paid(): void

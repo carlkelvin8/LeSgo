@@ -160,7 +160,10 @@ class DriverProfileController extends Controller
 
         // Find the driver's active order to push location to the customer too
         $activeOrder = $driverProfile->orders()
-            ->whereIn('status', ['accepted', 'picked_up', 'in_transit'])
+            // Every phase in which the customer can follow the rider. ("in_transit" is not a real
+            // status; missing ready_for_pickup / driver_arrived_at_pickup / in_progress stopped live
+            // tracking for most of a delivery.)
+            ->whereIn('status', ['accepted', 'ready_for_pickup', 'driver_arrived_at_pickup', 'picked_up', 'in_progress'])
             ->latest()
             ->first();
 
@@ -236,7 +239,14 @@ class DriverProfileController extends Controller
             }
         }
 
-        $driverProfile->update($validated);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($driverProfile, $validated) {
+            $locked = DriverProfile::whereKey($driverProfile->id)->lockForUpdate()->firstOrFail();
+            if (array_key_exists('is_available', $validated) && $validated['is_available'] !== null) {
+                app(\App\Services\DriverDutyTimeService::class)
+                    ->recordAvailability($locked, (bool) $validated['is_available']);
+            }
+            $locked->update($validated);
+        });
 
         return $this->success($driverProfile->fresh(), 'Driver profile updated successfully');
     }

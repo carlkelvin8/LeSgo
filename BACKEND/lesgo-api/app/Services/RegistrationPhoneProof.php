@@ -11,13 +11,8 @@ class RegistrationPhoneProof
 {
     public static function normalize(string $phone): string
     {
-        $digits = preg_replace('/\D/', '', $phone);
-        if (str_starts_with($digits, '09') && strlen($digits) === 11) {
-            $digits = '63'.substr($digits, 1);
-        } elseif (str_starts_with($digits, '9') && strlen($digits) === 10) {
-            $digits = '63'.$digits;
-        }
-        return '+'.$digits;
+        // Must be byte-identical to the number Twilio verified (see App\Support\PhoneNumber).
+        return \App\Support\PhoneNumber::e164($phone);
     }
 
     public static function issue(string $phone): string
@@ -54,7 +49,8 @@ class RegistrationPhoneProof
     }
 
     /** Apply phone changes while the customer row is locked. */
-    public static function customerProfileAttributes(\App\Models\User $user, array $attributes, ?string $token): array
+    /** [$otpVerified]: the number was already verified by OTP (older app versions' cache flag). */
+    public static function customerProfileAttributes(\App\Models\User $user, array $attributes, ?string $token, bool $otpVerified = false): array
     {
         if (!array_key_exists('phone_number', $attributes) || !$user->isCustomer()) {
             return $attributes;
@@ -63,6 +59,9 @@ class RegistrationPhoneProof
         $phone = $attributes['phone_number'] ?? '';
         if ($token !== null) {
             $attributes['phone_number'] = self::consumeForPhone($phone !== '' ? $phone : null, $token);
+            $attributes['phone_verified_at'] = now();
+        } elseif ($otpVerified && $phone !== '') {
+            $attributes['phone_number'] = self::normalize($phone);
             $attributes['phone_verified_at'] = now();
         } elseif (self::normalize($phone) !== self::normalize($user->phone_number ?? '')) {
             throw ValidationException::withMessages([

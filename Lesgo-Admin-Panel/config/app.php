@@ -67,6 +67,10 @@ return [
 
     'timezone' => 'UTC',
 
+    // Reverse proxies whose X-Forwarded-For/-Proto/-Port headers are trusted ("*" or comma list).
+    // See ProxyTrust (app/Support). Empty = forwarded headers ignored.
+    'trusted_proxies' => env('TRUSTED_PROXIES', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

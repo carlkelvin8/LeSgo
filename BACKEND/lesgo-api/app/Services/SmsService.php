@@ -77,19 +77,7 @@ class SmsService
 
     private function normalizePhone(string $phone): string
     {
-        $digits = preg_replace('/\D/', '', $phone);
-
-        // PH local: 09XXXXXXXXX → +639XXXXXXXXX
-        if (strlen($digits) === 11 && str_starts_with($digits, '09')) {
-            return '+63' . substr($digits, 1);
-        }
-
-        // Already has country code without +
-        if (!str_starts_with($phone, '+')) {
-            return '+' . $digits;
-        }
-
-        return $phone;
+        return \App\Support\PhoneNumber::e164($phone);
     }
 
     private function isPhilippineNumber(string $phone): bool

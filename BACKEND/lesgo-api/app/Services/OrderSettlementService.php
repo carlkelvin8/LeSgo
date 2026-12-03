@@ -104,8 +104,26 @@ class OrderSettlementService
             ->where('description', $description)
             ->exists();
 
-        if (! $already) {
-            WalletService::credit($user, $amount, $description, Order::class, $order->id);
+        if ($already) {
+            return;
+        }
+
+        try {
+            WalletService::credit(
+                $user,
+                $amount,
+                $description,
+                Order::class,
+                $order->id,
+                // DB-enforced: a concurrent duplicate hits the unique index and rolls back its own balance change.
+                'order-credit:'.$order->id.':'.$walletId.':'.sha1($description),
+            );
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            // Another request already credited this exact settlement. Only that specific constraint is
+            // expected here; any other unique violation is a real error and must surface (review L3).
+            if (! str_contains($e->getMessage(), 'idempotency_key')) {
+                throw $e;
+            }
         }
     }
 }

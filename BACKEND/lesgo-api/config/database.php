@@ -96,6 +96,11 @@ return [
             'prefix_indexes' => true,
             'search_path'    => 'public',
             'sslmode'        => 'prefer',
+            // Laravel writes timestamps as naive 'Y-m-d H:i:s' strings in app.timezone (UTC).
+            // PostgreSQL interprets naive strings in the *session* time zone, so timestamptz
+            // columns silently shift unless the session matches the app. Pin it here instead of
+            // relying on the server's default (which differs between hosts).
+            'timezone'       => env('DB_TIMEZONE', 'UTC'),
         ],
 
         'sqlsrv' => [

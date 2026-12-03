@@ -24,8 +24,9 @@ echo ""
 
 # Copy environment file
 if [ ! -f .env ]; then
-    echo "📝 Creating .env file from .env.docker..."
-    cp .env.docker .env
+    echo "📝 Creating .env file from .env.docker.example..."
+    cp .env.docker.example .env
+    echo "Note: Set APP_KEY and DB_PASSWORD in .env (php artisan key:generate) before first use"
     echo "✅ .env file created"
 else
     echo "⚠️  .env file already exists, skipping..."

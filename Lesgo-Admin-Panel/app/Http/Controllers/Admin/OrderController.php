@@ -6,22 +6,29 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateOrderStatusRequest;
 use App\Models\Order;
 use App\Models\OrderTrackingEvent;
-use App\Services\ApiOrderStatusGateway;
+use App\Support\CsvFormatter;
 use App\Traits\SearchEscaping;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class OrderController extends Controller
 {
     use SearchEscaping;
+
     public function index(Request $request)
     {
-        $query = Order::with(['customer', 'partner', 'driver.user', 'service'])
-            ->withItemsTotal();
+        $query = Order::with(['customer', 'partner', 'driver']);
 
         if ($request->filled('search')) {
             $search = $this->escapeLikePattern($request->search);
-            $this->applySearch($query, $search);
+            $query->where(function ($q) use ($search) {
+                if (is_numeric($search)) {
+                    $q->where('id', (int) $search);
+                }
+                $q->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+            });
         }
 
         if ($request->filled('status')) {
@@ -40,26 +47,9 @@ class OrderController extends Controller
             $query->where('created_at', '<=', $request->date_to.' 23:59:59');
         }
 
-        $orders = $query->latest()->paginate(20)->withQueryString();
+        $orders = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();
 
         return view('admin.orders.index', compact('orders'));
-    }
-
-    /**
-     * Order number, customer or store. The id is only compared when the term
-     * is a number: on PostgreSQL comparing an integer column with text fails.
-     */
-    private function applySearch($query, string $search): void
-    {
-        $term = '%'.mb_strtolower($search).'%';
-        $query->where(function ($q) use ($search, $term) {
-            $orderId = ltrim(trim($search), '#');
-            if (ctype_digit($orderId)) {
-                $q->orWhere('id', (int) $orderId);
-            }
-            $q->orWhereHas('customer', fn ($cq) => $cq->whereRaw('LOWER(name) LIKE ?', [$term]))
-                ->orWhereHas('partner', fn ($pq) => $pq->whereRaw('LOWER(name) LIKE ?', [$term]));
-        });
     }
 
     public function show(Order $order)
@@ -69,39 +59,48 @@ class OrderController extends Controller
         return view('admin.orders.show', compact('order'));
     }
 
-    public function updateStatus(UpdateOrderStatusRequest $request, Order $order, ApiOrderStatusGateway $gateway)
+    public function updateStatus(UpdateOrderStatusRequest $request, Order $order)
     {
         $validated = $request->validated();
-        $previousStatus = $order->status;
 
-        // The API applies the money rules (settlement, rider hold, refunds).
-        $result = $gateway->change(
-            $request->user(),
-            $order,
-            $validated['status'],
-            $validated['cancel_reason'] ?? null,
-        );
+        $statusTimestamps = [
+            'accepted' => 'accepted_at',
+            'picked_up' => 'picked_up_at',
+            'completed' => 'completed_at',
+            'cancelled' => 'cancelled_at',
+        ];
 
-        if (! $result['ok']) {
-            return redirect()->route('admin.orders.show', $order)
-                ->withErrors(['status' => $result['message']]);
+        $update = ['status' => $validated['status']];
+
+        if (isset($statusTimestamps[$validated['status']])) {
+            $update[$statusTimestamps[$validated['status']]] = now();
         }
 
-        OrderTrackingEvent::create([
-            'order_id' => $order->id,
-            'user_id' => auth()->id(),
-            'event_type' => 'order_status_changed',
-            'event_title' => 'Status changed to '.str_replace('_', ' ', $validated['status']),
-            'event_description' => "Admin changed the order status from {$previousStatus} to {$validated['status']}.",
-            'event_category' => 'order',
-            'metadata' => ['from' => $previousStatus, 'to' => $validated['status']],
-            'is_visible_to_customer' => true,
-            'is_milestone' => in_array($validated['status'], ['accepted', 'picked_up', 'completed', 'cancelled'], true),
-            'event_time' => now(),
-        ]);
+        if ($validated['status'] === 'cancelled' && ! empty($validated['cancel_reason'])) {
+            $update['cancel_reason'] = $validated['cancel_reason'];
+        }
+
+        $previousStatus = $order->status;
+
+        DB::transaction(function () use ($order, $update, $validated, $previousStatus) {
+            $order->update($update);
+
+            OrderTrackingEvent::create([
+                'order_id' => $order->id,
+                'user_id' => auth()->id(),
+                'event_type' => 'order_status_changed',
+                'event_title' => 'Status changed to '.str_replace('_', ' ', $validated['status']),
+                'event_description' => "Admin changed the order status from {$previousStatus} to {$validated['status']}.",
+                'event_category' => 'order',
+                'metadata' => ['from' => $previousStatus, 'to' => $validated['status']],
+                'is_visible_to_customer' => true,
+                'is_milestone' => in_array($validated['status'], ['accepted', 'picked_up', 'completed', 'cancelled'], true),
+                'event_time' => now(),
+            ]);
+        });
 
         return redirect()->route('admin.orders.show', $order)
-            ->with('success', $result['message']);
+            ->with('success', 'Order status updated successfully.');
     }
 
     public function uploadProof(Request $request, Order $order)
@@ -124,11 +123,17 @@ class OrderController extends Controller
 
     public function export(Request $request)
     {
-        $query = Order::with(['customer', 'partner', 'driver.user', 'service'])->withItemsTotal();
+        $query = Order::with(['customer', 'partner', 'driver.user']);
 
         if ($request->filled('search')) {
             $search = $this->escapeLikePattern($request->search);
-            $this->applySearch($query, $search);
+            $query->where(function ($q) use ($search) {
+                if (is_numeric($search)) {
+                    $q->where('id', (int) $search);
+                }
+                $q->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+            });
         }
 
         if ($request->filled('status')) {
@@ -149,27 +154,24 @@ class OrderController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="orders_export_' . now()->format('Y-m-d_His') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="orders_export_'.now()->format('Y-m-d_His').'.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
         $callback = function () use ($query) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['Order ID', 'Customer', 'Service', 'Partner', 'Driver', 'Status', 'Payment Method', 'Payment', 'Fare', 'Total', 'Date']);
+            fputcsv($file, ['Order ID', 'Customer', 'Partner', 'Driver', 'Status', 'Payment Status', 'Fare', 'Date']);
 
             $query->latest()->chunk(500, function ($orders) use ($file) {
                 foreach ($orders as $order) {
                     fputcsv($file, [
                         $order->id,
-                        $order->customer?->name ?? 'N/A',
-                        $order->service?->name ?? 'N/A',
-                        $order->partner?->name ?? 'N/A',
-                        $order->driver?->user?->name ?? 'N/A',
-                        $order->statusLabel(),
-                        $order->payment_method ?? 'cash',
-                        $order->paymentDisplay()['label'],
+                        CsvFormatter::cell($order->customer?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->partner?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->driver?->user?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->status),
+                        CsvFormatter::cell($order->payment_status),
                         $order->actual_fare ?? $order->estimated_fare,
-                        $order->totalAmount(),
                         $order->created_at->format('Y-m-d H:i:s'),
                     ]);
                 }

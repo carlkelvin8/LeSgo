@@ -45,15 +45,6 @@ Route::get('/health', function () {
     ]);
 });
 
-// Test endpoint to verify deployment
-Route::get('/test', function () {
-    return response()->json([
-        'message' => 'Test endpoint working',
-        'timestamp' => now()->toISOString(),
-        'deployment_version' => '2026-04-09-v3'
-    ]);
-});
-
 // API Documentation redirect
 Route::get('/docs', function () {
     return redirect('/api/documentation');

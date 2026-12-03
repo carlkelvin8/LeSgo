@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\RevenueAnalytics;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,34 +22,96 @@ class ReportController extends Controller
         $query = DailyReport::query();
 
         if ($request->filled('date_from')) {
-            $query->where('report_date', '>=', $request->date_from);
+            $query->whereDate('report_date', '>=', $request->date_from);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('report_date', '<=', $request->date_to);
+            $query->whereDate('report_date', '<=', $request->date_to);
         }
 
         $reports = $query->orderByDesc('report_date')->paginate(20)->withQueryString();
 
-        return view('admin.reports.index', compact('reports'));
+        $since = now()->subDays(30)->startOfDay();
+
+        [$revenueQuery, $revenueSource] = $this->revenueSource($since);
+
+        $liveSummary = [
+            'orders_30d' => Order::where('created_at', '>=', $since)->count(),
+            'revenue_30d' => $this->revenueOf($revenueQuery, $revenueSource),
+            'transactions_30d' => (clone $revenueQuery)->count(),
+            'new_users_30d' => User::where('created_at', '>=', $since)->count(),
+            'new_drivers_30d' => DriverProfile::where('created_at', '>=', $since)->count(),
+        ];
+
+        return view('admin.reports.index', compact('reports', 'liveSummary'));
     }
 
     public function generate(Request $request)
     {
         $validated = $request->validate([
-            'report_date' => 'required|date|before_or_equal:today',
+            // Legacy single-date input (kept for backward compatibility).
+            'report_date' => 'nullable|date|before_or_equal:today|required_without:date_from',
+            // Range inputs.
+            'date_from' => 'nullable|date|before_or_equal:today|required_without:report_date',
+            'date_to' => 'nullable|date|before_or_equal:today|after_or_equal:date_from',
         ]);
 
-        $date = $validated['report_date'];
+        if (! empty($validated['report_date']) && empty($validated['date_from'])) {
+            $from = Carbon::parse($validated['report_date'])->startOfDay();
+            $to = $from->copy()->endOfDay();
+            $isRange = false;
+        } else {
+            $from = Carbon::parse($validated['date_from'])->startOfDay();
+            // A missing "to" means "just this one day".
+            $to = isset($validated['date_to'])
+                ? Carbon::parse($validated['date_to'])->endOfDay()
+                : $from->copy()->endOfDay();
+            $isRange = $from->toDateString() !== $to->toDateString();
+        }
+
+        // Cap the range so a huge window can't time out the request.
+        if ($from->diffInDays($to) > 62) {
+            return back()->withErrors([
+                'date_to' => 'Date range is too large. Please generate at most 62 days at a time.',
+            ])->withInput();
+        }
+
+        $days = [];
+        for ($day = $from->copy(); $day->toDateString() <= $to->toDateString(); $day->addDay()) {
+            $days[] = $day->toDateString();
+        }
+
+        DB::transaction(function () use ($days) {
+            foreach ($days as $date) {
+                $this->storeDayReport($date);
+            }
+        });
+
+        if (! $isRange) {
+            $date = $days[0];
+
+            return redirect()->route('admin.reports.daily', $date)
+                ->with('success', "Report for {$date} generated successfully.");
+        }
+
+        return redirect()->route('admin.reports.index', [
+            'date_from' => $days[0],
+            'date_to' => end($days),
+        ])
+            ->with('success', count($days)." daily reports generated ({$days[0]} to ".end($days).').');
+    }
+
+    /**
+     * Compute and persist the DailyReport + DailyMetric + RevenueAnalytics
+     * rows for a single calendar date (Y-m-d).
+     */
+    private function storeDayReport(string $date): void
+    {
         $start = Carbon::parse($date)->startOfDay();
         $end = $start->copy()->endOfDay();
 
         $orders = Order::whereBetween('created_at', [$start, $end]);
-        $payments = Payment::where('status', 'paid')
-            ->where(function ($query) use ($start, $end) {
-                $query->whereBetween('paid_at', [$start, $end])
-                    ->orWhere(fn ($fallback) => $fallback->whereNull('paid_at')->whereBetween('created_at', [$start, $end]));
-            });
+        [$revenueQuery, $revenueSource] = $this->revenueSource($start, $end);
 
         $values = [
             'total_orders' => (clone $orders)->count(),
@@ -56,59 +119,120 @@ class ReportController extends Controller
             'cancelled_orders' => (clone $orders)->where('status', 'cancelled')->count(),
             'new_users' => User::whereBetween('created_at', [$start, $end])->count(),
             'new_drivers' => DriverProfile::whereBetween('created_at', [$start, $end])->count(),
-            'total_revenue' => (clone $payments)->sum('amount'),
+            'total_revenue' => $this->revenueOf($revenueQuery, $revenueSource),
             'avg_fare' => (clone $orders)->where('status', 'completed')->avg('actual_fare') ?? 0,
             'total_distance_km' => (int) round(((clone $orders)->sum('actual_distance_m') ?? 0) / 1000),
         ];
 
-        DB::transaction(function () use ($date, $values, $payments) {
-            DailyReport::updateOrCreate(
-                ['report_date' => $date],
-                [...$values, 'meta' => ['generated_by' => auth()->id(), 'generated_at' => now()->toIso8601String()]]
-            );
+        $reportValues = [...$values, 'meta' => ['generated_by' => auth()->id(), 'generated_at' => now()->toIso8601String()]];
+        $report = DailyReport::whereDate('report_date', $date)->first();
+        if ($report) {
+            $report->update($reportValues);
+        } else {
+            DailyReport::create(['report_date' => $date, ...$reportValues]);
+        }
 
-            foreach ([
-                'total_orders' => $values['total_orders'],
-                'completed_orders' => $values['completed_orders'],
-                'cancelled_orders' => $values['cancelled_orders'],
-                'new_users' => $values['new_users'],
-                'new_drivers' => $values['new_drivers'],
-                'total_revenue' => $values['total_revenue'],
-            ] as $key => $value) {
-                DailyMetric::updateOrCreate(
-                    ['date' => $date, 'metric_type' => str_contains($key, 'revenue') ? 'revenue' : 'operations', 'metric_category' => 'daily', 'metric_key' => $key],
-                    ['metric_value' => $value]
-                );
+        foreach ([
+            'total_orders' => $values['total_orders'],
+            'completed_orders' => $values['completed_orders'],
+            'cancelled_orders' => $values['cancelled_orders'],
+            'new_users' => $values['new_users'],
+            'new_drivers' => $values['new_drivers'],
+            'total_revenue' => $values['total_revenue'],
+        ] as $key => $value) {
+            $metricType = str_contains($key, 'revenue') ? 'revenue' : 'operations';
+            $metric = DailyMetric::whereDate('date', $date)
+                ->where('metric_type', $metricType)
+                ->where('metric_category', 'daily')
+                ->where('metric_key', $key)
+                ->first();
+            if ($metric) {
+                $metric->update(['metric_value' => $value]);
+            } else {
+                DailyMetric::create([
+                    'date' => $date,
+                    'metric_type' => $metricType,
+                    'metric_category' => 'daily',
+                    'metric_key' => $key,
+                    'metric_value' => $value,
+                ]);
             }
+        }
 
-            $transactionCount = (clone $payments)->count();
-            RevenueAnalytics::updateOrCreate(
-                ['date' => $date, 'revenue_type' => 'gross', 'revenue_source' => 'orders', 'service_id' => null, 'partner_id' => null],
-                [
-                    'amount' => $values['total_revenue'],
-                    'currency' => 'PHP',
-                    'transaction_count' => $transactionCount,
-                    'average_transaction_value' => $transactionCount > 0 ? $values['total_revenue'] / $transactionCount : 0,
-                ]
-            );
-        });
-
-        return redirect()->route('admin.reports.daily', $date)
-            ->with('success', "Report for {$date} generated successfully.");
+        $transactionCount = (clone $revenueQuery)->count();
+        $revenueKey = ['revenue_type' => 'gross', 'revenue_source' => 'orders', 'service_id' => null, 'partner_id' => null];
+        $revenue = RevenueAnalytics::where($revenueKey)->whereDate('date', $date)->orderBy('id')->first()
+            ?? new RevenueAnalytics(['date' => $date, ...$revenueKey]);
+        $revenue->fill([
+                'amount' => $values['total_revenue'],
+                'currency' => 'PHP',
+                'transaction_count' => $transactionCount,
+                'average_transaction_value' => $transactionCount > 0 ? $values['total_revenue'] / $transactionCount : 0,
+        ])->save();
     }
 
     public function daily(Request $request, string $date)
     {
-        $report = DailyReport::where('report_date', $date)->firstOrFail();
+        $start = Carbon::parse($date)->startOfDay();
+        $end = $start->copy()->endOfDay();
 
-        $metrics = DailyMetric::where('date', $date)
+        // Always fetch the report's numbers live from orders/users/drivers so
+        // the page (and its PDF) reflects real data, not stale stored values.
+        $orders = Order::whereBetween('created_at', [$start, $end]);
+        [$revenueQuery, $revenueSource] = $this->revenueSource($start, $end);
+
+        $totalOrders = (clone $orders)->count();
+        $completedOrders = (clone $orders)->where('status', 'completed')->count();
+        $cancelledOrders = (clone $orders)->where('status', 'cancelled')->count();
+        $newUsers = User::whereBetween('created_at', [$start, $end])->count();
+        $newDrivers = DriverProfile::whereBetween('created_at', [$start, $end])->count();
+        $totalRevenue = $this->revenueOf($revenueQuery, $revenueSource);
+        $avgFare = (clone $orders)->where('status', 'completed')->avg('actual_fare') ?? 0;
+        $totalDistanceKm = (int) round(((clone $orders)->sum('actual_distance_m') ?? 0) / 1000);
+
+        $stored = DailyReport::where('report_date', $date)->first();
+
+        $report = (object) [
+            'report_date' => Carbon::parse($date),
+            'total_orders' => $totalOrders,
+            'completed_orders' => $completedOrders,
+            'cancelled_orders' => $cancelledOrders,
+            'new_users' => $newUsers,
+            'new_drivers' => $newDrivers,
+            'total_revenue' => $totalRevenue,
+            'avg_fare' => (float) $avgFare,
+            'total_distance_km' => $totalDistanceKm,
+            'meta' => $stored?->meta ?? [],
+        ];
+
+        $metrics = DailyMetric::whereDate('date', $date)
             ->get()
             ->groupBy('metric_type');
 
-        $revenueDetails = RevenueAnalytics::where('date', $date)
+        $revenueDetails = RevenueAnalytics::whereDate('date', $date)
             ->select('revenue_type', DB::raw('SUM(amount) as total_amount'), DB::raw('SUM(transaction_count) as total_transactions'))
             ->groupBy('revenue_type')
             ->get();
+
+        if ($revenueDetails->isEmpty() || (float) $revenueDetails->sum('total_amount') == 0) {
+            $revenueDetails = collect([
+                (object) [
+                    'revenue_type' => 'gross',
+                    'total_amount' => $totalRevenue,
+                    'total_transactions' => (clone $revenueQuery)->count(),
+                ],
+            ]);
+        }
+
+        if ($request->boolean('print')) {
+            return view('admin.reports.print', [
+                'report' => $report,
+                'completionRate' => $totalOrders > 0 ? round(($completedOrders / $totalOrders) * 100, 1) : 0,
+                'cancelRate' => $totalOrders > 0 ? round(($cancelledOrders / $totalOrders) * 100, 1) : 0,
+                'otherOrders' => max(0, $totalOrders - $completedOrders - $cancelledOrders),
+                'revenueDetails' => $revenueDetails,
+            ]);
+        }
 
         return view('admin.reports.daily', compact('report', 'metrics', 'revenueDetails'));
     }
@@ -132,14 +256,25 @@ class ReportController extends Controller
             $query->where('date', '<=', $request->date_to);
         }
 
+        if (! (clone $query)->exists()) {
+            return $this->liveRevenue($request);
+        }
+
         $summary = (clone $query)
             ->select(
                 DB::raw('SUM(amount) as total_revenue'),
                 DB::raw('SUM(transaction_count) as total_transactions'),
-                DB::raw('AVG(average_transaction_value) as avg_transaction'),
+                DB::raw('SUM(amount) * 1.0 / NULLIF(SUM(transaction_count), 0) as avg_transaction'),
                 DB::raw('COUNT(DISTINCT date) as days_with_data')
             )
             ->first();
+
+        // A stored analytics row that is all zeros is not real data (e.g. it was
+        // written when the empty payments table was the revenue source). Fall
+        // back to live revenue so the page always shows real numbers.
+        if (! $summary || (float) $summary->total_revenue == 0) {
+            return $this->liveRevenue($request);
+        }
 
         $byType = (clone $query)
             ->select('revenue_type', DB::raw('SUM(amount) as total_amount'), DB::raw('SUM(transaction_count) as total_transactions'))
@@ -148,7 +283,7 @@ class ReportController extends Controller
             ->get();
 
         $bySource = (clone $query)
-            ->select('revenue_source', DB::raw('SUM(amount) as total_amount'), DB::raw('SUM(transaction_count) as total_transactions'), DB::raw('AVG(average_transaction_value) as avg_transaction'))
+            ->select('revenue_source', DB::raw('SUM(amount) as total_amount'), DB::raw('SUM(transaction_count) as total_transactions'), DB::raw('SUM(amount) * 1.0 / NULLIF(SUM(transaction_count), 0) as avg_transaction'))
             ->groupBy('revenue_source')
             ->orderByDesc('total_amount')
             ->get();
@@ -167,11 +302,11 @@ class ReportController extends Controller
         $query = DailyReport::query();
 
         if ($request->filled('date_from')) {
-            $query->where('report_date', '>=', $request->date_from);
+            $query->whereDate('report_date', '>=', $request->date_from);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('report_date', '<=', $request->date_to);
+            $query->whereDate('report_date', '<=', $request->date_to);
         }
 
         $reports = $query->orderByDesc('report_date')->get();
@@ -208,5 +343,136 @@ class ReportController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    private function liveRevenue(Request $request)
+    {
+        $from = $request->filled('date_from') ? Carbon::parse($request->date_from)->startOfDay() : now()->subDays(30)->startOfDay();
+        $to = $request->filled('date_to') ? Carbon::parse($request->date_to)->endOfDay() : now()->endOfDay();
+
+        [$paid, $source] = $this->revenueSource($from, $to);
+
+        $total = $this->revenueOf($paid, $source);
+        $count = (int) (clone $paid)->count();
+
+        if ($source === 'orders') {
+            // DB-agnostic: DATE() is MySQL-only and fatals on Postgres
+            // (laravel.cloud), so aggregate in PHP.
+            $grouped = [];
+            (clone $paid)->select('created_at', 'actual_fare', 'estimated_fare')
+                ->get()
+                ->each(function ($row) use (&$grouped) {
+                    if (! $row->created_at) {
+                        return;
+                    }
+                    $key = Carbon::parse($row->created_at)->toDateString();
+                    $grouped[$key] ??= ['total_amount' => 0.0, 'total_transactions' => 0];
+                    $grouped[$key]['total_amount'] += (float) ($row->actual_fare ?? $row->estimated_fare ?? 0);
+                    $grouped[$key]['total_transactions']++;
+                });
+            ksort($grouped);
+            $byDate = collect($grouped)->map(fn ($v, $date) => (object) [
+                'date' => Carbon::parse($date),
+                'total_amount' => $v['total_amount'],
+                'total_transactions' => $v['total_transactions'],
+            ])->values();
+
+            $bySource = (clone $paid)
+                ->select('payment_method as revenue_source', DB::raw('SUM(COALESCE(actual_fare, estimated_fare, 0)) as total_amount'), DB::raw('COUNT(*) as total_transactions'), DB::raw('AVG(actual_fare) as avg_transaction'))
+                ->groupBy('payment_method')
+                ->orderByDesc('total_amount')
+                ->get();
+        } else {
+            // DB-agnostic: DATE() is MySQL-only and fatals on Postgres
+            // (laravel.cloud), so aggregate in PHP.
+            $grouped = [];
+            (clone $paid)->select('paid_at', 'created_at', 'amount')
+                ->get()
+                ->each(function ($row) use (&$grouped) {
+                    $ts = $row->paid_at ?? $row->created_at;
+                    if (! $ts) {
+                        return;
+                    }
+                    $key = Carbon::parse($ts)->toDateString();
+                    $grouped[$key] ??= ['total_amount' => 0.0, 'total_transactions' => 0];
+                    $grouped[$key]['total_amount'] += (float) ($row->amount ?? 0);
+                    $grouped[$key]['total_transactions']++;
+                });
+            ksort($grouped);
+            $byDate = collect($grouped)->map(fn ($v, $date) => (object) [
+                'date' => Carbon::parse($date),
+                'total_amount' => $v['total_amount'],
+                'total_transactions' => $v['total_transactions'],
+            ])->values();
+
+            $bySource = (clone $paid)
+                ->select('method as revenue_source', DB::raw('SUM(amount) as total_amount'), DB::raw('COUNT(*) as total_transactions'), DB::raw('AVG(amount) as avg_transaction'))
+                ->groupBy('method')
+                ->orderByDesc('total_amount')
+                ->get();
+        }
+
+        $byType = collect([
+            (object) ['revenue_type' => 'gross', 'total_amount' => $total, 'total_transactions' => $count],
+        ]);
+
+        $summary = (object) [
+            'total_revenue' => $total,
+            'total_transactions' => $count,
+            'avg_transaction' => $count > 0 ? $total / $count : 0,
+            'days_with_data' => $byDate->count(),
+        ];
+
+        return view('admin.reports.revenue', compact('summary', 'byType', 'bySource', 'byDate'));
+    }
+
+    /**
+     * Revenue source query.
+     *
+     * Primary: completed orders (covers both cash and online-paid orders — cash
+     * orders never trigger a webhook so payment_status stays 'pending' even after
+     * delivery; using status = 'completed' is the correct signal).
+     *
+     * Fallback: payments table (legacy / online-only environments).
+     *
+     * @return array{0: Builder, 1: string} [query, 'orders'|'payments']
+     */
+    private function revenueSource(?\Carbon\Carbon $from = null, ?\Carbon\Carbon $to = null): array
+    {
+        // Use completed orders as revenue source — this captures cash orders
+        // (which never set payment_status='paid') and online-paid orders alike.
+        if (Order::where('status', 'completed')->exists()) {
+            $query = Order::where('status', 'completed')
+                ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
+                ->when($to, fn ($q) => $q->where('created_at', '<=', $to));
+
+            return [$query, 'orders'];
+        }
+
+        // Fallback: legacy payments table (prod payments table is typically empty).
+        $query = Payment::where('status', 'paid')
+            ->when($from || $to, function ($q) use ($from, $to) {
+                if ($from && $to) {
+                    $q->whereBetween('paid_at', [$from, $to])
+                        ->orWhere(fn ($fb) => $fb->whereNull('paid_at')->whereBetween('created_at', [$from, $to]));
+                } elseif ($from) {
+                    $q->where('paid_at', '>=', $from)
+                        ->orWhere(fn ($fb) => $fb->whereNull('paid_at')->where('created_at', '>=', $from));
+                } else {
+                    $q->where('paid_at', '<=', $to)
+                        ->orWhere(fn ($fb) => $fb->whereNull('paid_at')->where('created_at', '<=', $to));
+                }
+            });
+
+        return [$query, 'payments'];
+    }
+
+    private function revenueOf(Builder $query, string $source): float
+    {
+        $expression = $source === 'orders'
+            ? DB::raw('COALESCE(actual_fare, estimated_fare, 0)')
+            : DB::raw('amount');
+
+        return (float) (clone $query)->sum($expression);
     }
 }

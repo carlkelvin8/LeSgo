@@ -31,7 +31,9 @@ services:
 
   # PostgreSQL Database
   db:
-    image: postgres:16-alpine
+    # Match production (cloud.yml: postgresql:15). A volume created by the older 16 image will not
+    # start on 15: run `docker compose down -v` once to recreate the local database.
+    image: postgres:15-alpine
     container_name: lesgo-db
     restart: unless-stopped
     environment:

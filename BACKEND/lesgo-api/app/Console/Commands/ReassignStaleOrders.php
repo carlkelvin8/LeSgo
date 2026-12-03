@@ -33,8 +33,12 @@ class ReassignStaleOrders extends Command
         $dryRun = (bool) $this->option('dry-run');
         $cutoff = now()->subMinutes($timeoutMinutes);
 
+        // Only orders that went stale recently. Orders stuck in "accepted" for longer than the catch-up
+        // window (e.g. while the scheduler was not running) are reported, not reassigned/refunded
+        // automatically. See config/scheduler.php.
         $staleOrders = Order::where('status', 'accepted')
             ->where('accepted_at', '<', $cutoff)
+            ->where('accepted_at', '>=', \App\Support\SchedulerWindow::backlogCutoff())
             ->whereNotNull('driver_id')
             ->get();
 
