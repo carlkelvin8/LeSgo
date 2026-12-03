@@ -1,29 +1,30 @@
-import '../../../../widgets/main/merchantside/menu/merchant_menu_setup_card.dart';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../../core/utils/api_error_mapper.dart';
+import '../../../../../core/utils/app_localization.dart';
+import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../../core/utils/merchant_item_inventory_utils.dart';
-import '../../../../../core/utils/merchant_grid_layout_utils.dart';
-import '../../../../../core/utils/snackbar_utils.dart';
 import '../../../../../core/utils/screen_auto_refresh.dart';
+import '../../../../../core/utils/snackbar_utils.dart';
+import '../../../../../data/data_source/dto/merchant/menu_item_dto.dart';
+import '../../../../../data/data_source/merchant_remote_datasource.dart';
 import '../../../../mixins/auto_refresh_mixin.dart';
-import '../../../../provider/main/merchantside/merchant_nav_provider.dart';
 import '../../../../provider/main/merchantside/merchant_inventory_provider.dart';
 import '../../../../provider/main/merchantside/merchant_menu_provider.dart';
+import '../../../../provider/main/merchantside/merchant_nav_provider.dart';
+import '../../../../widgets/common/merchant_icons.dart';
 import '../../../../widgets/main/merchantside/menu/merchant_low_stock_banner.dart';
-import '../../../../widgets/main/merchantside/menu/merchant_menu_inventory_badge.dart';
+import '../../../../widgets/main/merchantside/menu/merchant_menu_item_actions.dart';
+import '../../../../widgets/main/merchantside/menu/merchant_menu_grid_card.dart';
+import '../../../../widgets/main/merchantside/menu/merchant_menu_item_duplicate.dart';
+import '../../../../widgets/main/merchantside/menu/merchant_menu_setup_card.dart';
 import '../../../../widgets/main/merchantside/menu/merchant_menu_stock_controls.dart';
-import 'dart:convert';
-
 import '../merchant_menu_add_category_screen.dart';
 import '../merchant_menu_edit_item_screen.dart';
-import '../../../../widgets/main/merchantside/menu/merchant_menu_item_actions.dart';
-import '../../../../widgets/main/merchantside/menu/merchant_menu_item_duplicate.dart';
-import '../../../../../data/data_source/dto/merchant/menu_item_dto.dart';
-import '../../../../widgets/common/menu_image_widget.dart';
-import '../../../../../core/utils/dark_aware_colors.dart';
-import '../../../../../core/utils/app_localization.dart';
-import '../../../../../core/utils/api_error_mapper.dart';
 
 class MerchantMenuView extends ConsumerStatefulWidget {
   const MerchantMenuView({super.key});
@@ -33,7 +34,7 @@ class MerchantMenuView extends ConsumerStatefulWidget {
 }
 
 class _MerchantMenuViewState extends ConsumerState<MerchantMenuView>
-    with WidgetsBindingObserver, AutoRefreshMixin, TickerProviderStateMixin {
+    with WidgetsBindingObserver, AutoRefreshMixin {
   @override
   Duration get autoRefreshInterval => kScreenAutoRefreshInterval;
 
@@ -41,63 +42,53 @@ class _MerchantMenuViewState extends ConsumerState<MerchantMenuView>
   void onAutoRefresh() =>
       refreshMerchantScreen(ref, MerchantNavType.menu, silent: true);
 
-  late final AnimationController _entrance = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  )..forward();
-
-  late final AnimationController _emptyPulse = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 2),
-  )..repeat(reverse: true);
+  final _searchController = TextEditingController();
 
   @override
   void dispose() {
-    _entrance.dispose();
-    _emptyPulse.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _refreshMenu() async {
-    _entrance.forward(from: 0);
     ref.invalidate(merchantMenuProvider);
     ref.invalidate(merchantMenuItemsProvider);
     await ref.read(merchantMenuProvider.future);
   }
 
   String _categoryName(List<MenuCategoryDto> cats, int? id) {
-    if (id == null) return 'Unknown';
-    try {
-      return cats.firstWhere((c) => c.id == id).name;
-    } catch (_) {
-      return 'Unknown';
+    for (final c in cats) {
+      if (c.id == id) return c.name;
     }
+    return 'Unknown';
   }
 
   MenuCategoryDto? _categoryById(List<MenuCategoryDto> cats, int? id) {
     if (id == null) return null;
-    try {
-      return cats.firstWhere((c) => c.id == id);
-    } catch (_) {
-      return null;
+    for (final c in cats) {
+      if (c.id == id) return c;
     }
+    return null;
   }
 
-  Widget _reveal(int i, Widget child) {
-    final fade = CurvedAnimation(
-      parent: _entrance,
-      curve: Interval((i * .09).clamp(0.0, .5), 1.0, curve: Curves.easeOut),
+  void _setSearch(String query) {
+    ref.read(merchantMenuSearchQueryProvider.notifier).state = query;
+  }
+
+  void _selectCategory(int? id) {
+    HapticFeedback.selectionClick();
+    ref.read(selectedCategoryProvider.notifier).state = id;
+    _searchController.clear();
+    _setSearch('');
+  }
+
+  Future<void> _openAddCategory() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MerchantMenuAddCategoryScreen()),
     );
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return FadeTransition(
-      opacity: fade,
-      child: SlideTransition(
-        position: fade.drive(
-          Tween(begin: const Offset(0, .04), end: Offset.zero),
-        ),
-        child: child,
-      ),
-    );
+    if (!mounted) return;
+    await _refreshMenu();
   }
 
   Future<void> _openEditCategory(MenuCategoryDto category) async {
@@ -108,7 +99,79 @@ class _MerchantMenuViewState extends ConsumerState<MerchantMenuView>
             MerchantMenuAddCategoryScreen(editingCategory: category),
       ),
     );
+    if (!mounted) return;
     await _refreshMenu();
+  }
+
+  Future<void> _showFilterSheet(
+    Map<MerchantInventoryFilter, int> counts,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.surf(Colors.white),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => Consumer(
+        builder: (_, ref, _) {
+          final selected = ref.watch(merchantInventoryFilterProvider);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr('Filter by stock'),
+                    style: TextStyle(
+                      fontFamily: 'TT Fors',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: context.txt(const Color(0xFF302B36)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final spec in _filterSpecs)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      minVerticalPadding: 0,
+                      leading: MerchantIcon(spec.icon, color: spec.color, size: 22),
+                      title: Text(
+                        context.tr(spec.label),
+                        style: const TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: selected == spec.filter
+                          ? MerchantIcon(
+                              MerchantIcons.check,
+                              size: 22,
+                              color: context.acc(kMerchantPurple),
+                            )
+                          : Text(
+                              '${counts[spec.filter] ?? 0}',
+                              style: TextStyle(
+                                fontFamily: 'TT Fors',
+                                color: context.sub(const Color(0xFF918A98)),
+                              ),
+                            ),
+                      onTap: () {
+                        ref.read(merchantInventoryFilterProvider.notifier).state =
+                            spec.filter;
+                        Navigator.pop(sheetContext);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -118,794 +181,432 @@ class _MerchantMenuViewState extends ConsumerState<MerchantMenuView>
     final inventoryFilter = ref.watch(merchantInventoryFilterProvider);
     final searchQuery = ref.watch(merchantMenuSearchQueryProvider);
     final canEdit = ref.watch(canEditMerchantMenuProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final safePad = MediaQuery.of(context).padding;
+    final menu = menuAsync.value;
+
+    final allItems = <MenuItemDto>[
+      if (menu != null)
+        for (final cat in menu.categories) ...?cat.availableItems,
+    ];
+    // Searching looks across every category, as the category chips show.
+    final scoped = searchQuery.trim().isNotEmpty
+        ? searchMenuItems(allItems, searchQuery)
+        : selectedCategory == null
+        ? allItems
+        : allItems.where((i) => i.menuCategoryId == selectedCategory).toList();
+    final counts = countMenuItemsByInventory(scoped);
+
+    final hasNoCategories =
+        menuAsync.hasValue && (menu == null || menu.categories.isEmpty);
 
     return RefreshIndicator(
-      color: const Color(0xFF5F2D82),
-      backgroundColor: isDark ? const Color(0xFF1E1730) : Colors.white,
+      color: kMerchantPurple,
+      backgroundColor: context.surf(Colors.white),
       onRefresh: _refreshMenu,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          // ── Page header ──────────────────────────────────────────────
           SliverToBoxAdapter(
-            child: Container(
-              color: isDark ? const Color(0xFF1A0A2E) : const Color(0xFFFEFDFE),
-              padding: EdgeInsets.fromLTRB(16, safePad.top + 12, 16, 16),
-              child: _reveal(
-                0,
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                context.tr('Menu'),
-                                style: TextStyle(
-                                  fontFamily: 'TT Fors',
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? Colors.white
-                                      : const Color(0xFF25232B),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                canEdit
-                                    ? 'Manage your food items'
-                                    : 'Your store menu',
-                                style: TextStyle(
-                                  fontFamily: 'TT Fors',
-                                  fontSize: 13,
-                                  color: isDark
-                                      ? const Color(0xFF9A85B8)
-                                      : const Color(0xFF89858E),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // Edit selected category button
-                        menuAsync.when(
-                          data: (menu) {
-                            final cat = menu == null
-                                ? null
-                                : _categoryById(
-                                    menu.categories,
-                                    selectedCategory,
-                                  );
-                            if (cat == null || !canEdit)
-                              return const SizedBox.shrink();
-                            return _PillButton(
-                              label: context.tr('Edit category'),
-                              icon: Icons.edit_outlined,
-                              onTap: () => _openEditCategory(cat),
-                            );
-                          },
-                          loading: () => const SizedBox.shrink(),
-                          error: (_, _) => const SizedBox.shrink(),
-                        ),
-                      ],
-                    ),
-
-                    // Search Field
-                    const SizedBox(height: 16),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF1E1730)
-                            : const Color(0xFFF5F4F7),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF2E2540)
-                              : const Color(0xFFECEAF0),
-                        ),
-                      ),
-                      child: TextField(
-                        onChanged: (query) {
-                          ref
-                                  .read(
-                                    merchantMenuSearchQueryProvider.notifier,
-                                  )
-                                  .state =
-                              query;
-                        },
-                        style: TextStyle(
-                          fontFamily: 'TT Fors',
-                          fontSize: 14,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF302B36),
-                        ),
-                        decoration: InputDecoration(
-                          hintText: context.tr('Search menu items...'),
-                          hintStyle: TextStyle(
-                            fontFamily: 'TT Fors',
-                            fontSize: 14,
-                            color: isDark
-                                ? const Color(0xFF9A85B8)
-                                : const Color(0xFF918A98),
-                          ),
-                          prefixIcon: Icon(
-                            Icons.search,
-                            color: isDark
-                                ? const Color(0xFF9A85B8)
-                                : const Color(0xFF918A98),
-                            size: 20,
-                          ),
-                          suffixIcon: searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(
-                                    Icons.clear,
-                                    color: isDark
-                                        ? const Color(0xFF9A85B8)
-                                        : const Color(0xFF918A98),
-                                    size: 20,
-                                  ),
-                                  onPressed: () {
-                                    ref
-                                            .read(
-                                              merchantMenuSearchQueryProvider
-                                                  .notifier,
-                                            )
-                                            .state =
-                                        '';
-                                  },
-                                )
-                              : null,
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            child: _Header(
+              canEdit: canEdit,
+              category: menu == null
+                  ? null
+                  : _categoryById(menu.categories, selectedCategory),
+              onEditCategory: _openEditCategory,
             ),
           ),
-
-          if (menuAsync.hasValue &&
-              !menuAsync.isLoading &&
-              !menuAsync.hasError &&
-              (menuAsync.value?.categories.isEmpty ?? true))
+          SliverToBoxAdapter(
+            child: _SearchRow(
+              controller: _searchController,
+              query: searchQuery,
+              onChanged: _setSearch,
+              filterActive: inventoryFilter != MerchantInventoryFilter.all,
+              onFilter: () => _showFilterSheet(counts),
+            ),
+          ),
+          if (hasNoCategories)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
               sliver: SliverToBoxAdapter(
-                child: _reveal(
-                  1,
-                  MerchantMenuSetupCard(
-                    isDark: isDark,
-                    actionLabel: context.tr('Add category'),
-                    onAction: canEdit
-                        ? () async {
-                            HapticFeedback.selectionClick();
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    const MerchantMenuAddCategoryScreen(),
-                              ),
-                            );
-                            if (!mounted) return;
-                            await _refreshMenu();
-                          }
-                        : null,
-                  ),
+                child: MerchantMenuSetupCard(
+                  isDark: context.isDarkUI,
+                  actionLabel: context.tr('Add category'),
+                  onAction: canEdit
+                      ? () {
+                          HapticFeedback.selectionClick();
+                          _openAddCategory();
+                        }
+                      : null,
                 ),
               ),
             )
           else ...[
-            // ── Category chips ───────────────────────────────────────────
             SliverToBoxAdapter(
-              child: Container(
-                color: isDark
-                    ? const Color(0xFF1A0A2E)
-                    : const Color(0xFFFEFDFE),
-                padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
-                child: _reveal(
-                  1,
-                  SizedBox(
-                    height: 46,
-                    child: menuAsync.when(
-                      loading: () => const Center(
-                        child: SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Color(0xFF5F2D82),
-                          ),
-                        ),
-                      ),
-                      error: (e, _) => Center(
-                        child: TextButton.icon(
-                          onPressed: () => ref.invalidate(merchantMenuProvider),
-                          icon: Icon(
-                            Icons.refresh_rounded,
-                            color: context.acc(Color(0xFF5F2D82)),
-                          ),
-                          label: Text(
-                            context.tr('Retry'),
-                            style: TextStyle(
-                              fontFamily: 'TT Fors',
-                              color: context.acc(Color(0xFF5F2D82)),
-                            ),
-                          ),
-                        ),
-                      ),
-                      data: (menu) {
-                        if (menu == null || menu.categories.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        return ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          children: [
-                            // "All" chip
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: _CompactCategoryChip(
-                                label: context.tr('All'),
-                                icon: '🍽️',
-                                isSelected:
-                                    selectedCategory == null &&
-                                    searchQuery.isEmpty,
-                                isDark: isDark,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  ref
-                                          .read(
-                                            selectedCategoryProvider.notifier,
-                                          )
-                                          .state =
-                                      null;
-                                  ref
-                                          .read(
-                                            merchantMenuSearchQueryProvider
-                                                .notifier,
-                                          )
-                                          .state =
-                                      '';
-                                },
-                              ),
-                            ),
-                            ...menu.categories.map(
-                              (cat) => Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: _CompactCategoryChip(
-                                  label: cat.name,
-                                  icon: cat.iconEmoji ?? '🍴',
-                                  imageUrl: cat.imageUrl,
-                                  isSelected:
-                                      selectedCategory == cat.id &&
-                                      searchQuery.isEmpty,
-                                  isDark: isDark,
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    ref
-                                        .read(selectedCategoryProvider.notifier)
-                                        .state = cat
-                                        .id;
-                                    ref
-                                            .read(
-                                              merchantMenuSearchQueryProvider
-                                                  .notifier,
-                                            )
-                                            .state =
-                                        '';
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
+              child: _CategoryRow(
+                menuAsync: menuAsync,
+                selected: searchQuery.trim().isEmpty ? selectedCategory : null,
+                allSelected:
+                    selectedCategory == null && searchQuery.trim().isEmpty,
+                canEdit: canEdit,
+                onSelect: _selectCategory,
+                onAdd: _openAddCategory,
+                onRetry: () => ref.invalidate(merchantMenuProvider),
               ),
             ),
-
-            // ── Gradient divider ─────────────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Container(
-                  height: 1,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        const Color(0xFF5F2D82).withValues(alpha: .14),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
-
-            // ── Low stock banner ─────────────────────────────────────────
             const SliverPadding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverToBoxAdapter(child: MerchantLowStockBanner()),
             ),
-
-            // ── "Food Menu" label + inventory filter ─────────────────────
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              sliver: SliverToBoxAdapter(
-                child: _reveal(
-                  2,
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('FOOD MENU'),
-                        style: TextStyle(
-                          fontFamily: 'TT Fors',
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.8,
-                          color: isDark
-                              ? const Color(0xFF9A85B8)
-                              : const Color(0xFFAA90C0),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      _InventoryFilterRow(
-                        selected: inventoryFilter,
-                        isDark: isDark,
-                        onChanged: (f) {
-                          HapticFeedback.selectionClick();
-                          ref
-                                  .read(
-                                    merchantInventoryFilterProvider.notifier,
-                                  )
-                                  .state =
-                              f;
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-            // ── Item list ────────────────────────────────────────────────
-            menuAsync.when(
-              loading: () => const SliverFillRemaining(
-                child: Center(
-                  child: CircularProgressIndicator(color: Color(0xFF5F2D82)),
-                ),
-              ),
-              error: (e, _) => SliverFillRemaining(
-                child: _ErrorState(
-                  error: ApiErrorMapper.message(e),
-                  isDark: isDark,
-                  onRetry: _refreshMenu,
-                ),
-              ),
-              data: (menu) {
-                if (menu == null) {
-                  return SliverFillRemaining(
-                    child: _EmptyMenuState(
-                      isDark: isDark,
-                      pulse: _emptyPulse,
-                      hasFilter: false,
-                    ),
-                  );
-                }
-
-                final allItems = [
-                  for (final cat in menu.categories) ...?cat.availableItems,
-                ];
-
-                var filtered = selectedCategory == null
-                    ? allItems
-                    : allItems
-                          .where((i) => i.menuCategoryId == selectedCategory)
-                          .toList();
-
-                filtered = filterMenuItemsByInventory(
-                  filtered,
-                  inventoryFilter,
-                );
-
-                if (filtered.isEmpty) {
-                  return SliverFillRemaining(
-                    child: _EmptyMenuState(
-                      isDark: isDark,
-                      pulse: _emptyPulse,
-                      hasFilter:
-                          selectedCategory != null ||
-                          inventoryFilter != MerchantInventoryFilter.all ||
-                          searchQuery.isNotEmpty,
-                      searchQuery: searchQuery,
-                    ),
-                  );
-                }
-
-                return SliverPadding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, safePad.bottom + 80),
-                  sliver: SliverGrid(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: merchantMenuCardAspectRatio(
-                        MediaQuery.sizeOf(context).width,
-                      ),
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                    ),
-                    delegate: SliverChildBuilderDelegate((ctx, i) {
-                      final item = filtered[i];
-                      final catName = _categoryName(
-                        menu.categories,
-                        item.menuCategoryId,
-                      );
-                      final itemAnim = CurvedAnimation(
-                        parent: _entrance,
-                        curve: Interval(
-                          (.30 + i * .05).clamp(0.0, .85),
-                          1.0,
-                          curve: Curves.easeOutCubic,
-                        ),
-                      );
-                      return AnimatedBuilder(
-                        animation: itemAnim,
-                        builder: (_, child) => Opacity(
-                          opacity: itemAnim.value,
-                          child: Transform.translate(
-                            offset: Offset(0, 20 * (1 - itemAnim.value)),
-                            child: child,
-                          ),
-                        ),
-                        child: _GridMenuItemCard(
-                          canEdit: canEdit,
-                          item: item,
-                          categoryName: catName,
-                          isDark: isDark,
-                          inventoryBadge: MerchantMenuInventoryBadge(
-                            item: item,
-                          ),
-                          stockControls: MerchantMenuStockControls(
-                            item: item,
-                            onStockChanged: (s) async {
-                              try {
-                                await updateMerchantItemStock(
-                                  ref,
-                                  item: item,
-                                  newStock: s,
-                                );
-                                await _refreshMenu();
-                              } catch (e) {
-                                if (ctx.mounted) {
-                                  SnackBarUtils.showError(ctx, ApiErrorMapper.message(e));
-                                }
-                              }
-                            },
-                          ),
-                          onEdit: () async {
-                            await Navigator.push(
-                              ctx,
-                              MaterialPageRoute(
-                                builder: (_) => MerchantMenuEditItemScreen(
-                                  initialItem: menuItemToEditFormMap(
-                                    item,
-                                    categoryName: catName,
-                                    encodeOptions: jsonEncode,
-                                  ),
-                                ),
-                              ),
-                            );
-                            await _refreshMenu();
-                          },
-                          onDelete: () => confirmAndDeleteMerchantMenuItem(
-                            ctx,
-                            ref,
-                            itemId: item.id,
-                            itemName: item.name,
-                          ),
-                          onDuplicate: () async {
-                            await duplicateMerchantMenuItem(
-                              ctx,
-                              ref,
-                              item: item,
-                            );
-                            await _refreshMenu();
-                          },
-                        ),
-                      );
-                    }, childCount: filtered.length),
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Compact Category Chip (smaller version) ─────────────────────────────────
-class _CompactCategoryChip extends StatelessWidget {
-  final String label;
-  final String icon;
-  final String? imageUrl;
-  final bool isSelected;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _CompactCategoryChip({
-    required this.label,
-    required this.icon,
-    this.imageUrl,
-    required this.isSelected,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF5F2D82)
-              : (isDark ? const Color(0xFF1E1730) : Colors.white),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF5F2D82)
-                : (isDark ? const Color(0xFF2E2540) : const Color(0xFFECEAF0)),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(icon, style: const TextStyle(fontSize: 16)),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: isSelected
-                    ? Colors.white
-                    : (isDark
-                          ? const Color(0xFF9A85B8)
-                          : const Color(0xFF302B36)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Grid Menu Item Card (vertical card for 2-column grid) ───────────────────
-class _GridMenuItemCard extends StatelessWidget {
-  final bool canEdit;
-  final MenuItemDto item;
-  final String categoryName;
-  final bool isDark;
-  final Widget inventoryBadge;
-  final Widget stockControls;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-  final VoidCallback onDuplicate;
-
-  const _GridMenuItemCard({
-    required this.canEdit,
-    required this.item,
-    required this.categoryName,
-    required this.isDark,
-    required this.inventoryBadge,
-    required this.stockControls,
-    required this.onEdit,
-    required this.onDelete,
-    required this.onDuplicate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: canEdit
-          ? () {
-              HapticFeedback.selectionClick();
-              onEdit();
-            }
-          : null,
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1730) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? const Color(0xFF2E2540) : const Color(0xFFECEAF0),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Image
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
-              ),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                    ? MenuImageWidget(
-                        source: item.imageUrl,
-                        fit: BoxFit.cover,
-                        placeholder: Container(
-                          color: context.surf(const Color(0xFFF5F4F7)),
-                          child: Icon(
-                            Icons.restaurant_menu,
-                            color: context.sub(Color(0xFFA49BAE)),
-                            size: 40,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: context.surf(const Color(0xFFF5F4F7)),
-                        child: Icon(
-                          Icons.restaurant_menu,
-                          color: context.sub(Color(0xFFA49BAE)),
-                          size: 40,
-                        ),
-                      ),
-              ),
-            ),
-
-            // Content
-            Expanded(
+            SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Inventory badge
-                    inventoryBadge,
-                    const SizedBox(height: 4),
-
-                    // Name
                     Text(
-                      item.name,
+                      context.tr('FOOD MENU'),
                       style: TextStyle(
                         fontFamily: 'TT Fors',
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : const Color(0xFF302B36),
-                        height: 1.2,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-
-                    if ((item.description ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        item.description!,
-                        style: TextStyle(
-                          fontFamily: 'TT Fors',
-                          fontSize: 9,
-                          color: isDark
-                              ? const Color(0xFF9A85B8)
-                              : const Color(0xFF918A98),
-                          height: 1.2,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-
-                    const Spacer(),
-
-                    // Price
-                    Text(
-                      '₱${item.price.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: context.acc(Color(0xFF5F2D82)),
+                        letterSpacing: 1.2,
+                        color: context.acc(kMerchantPurple),
                       ),
                     ),
-
-                    if (canEdit) ...[
-                      const SizedBox(height: 6),
-
-                      // Stock controls
-                      stockControls,
-
-                      const SizedBox(height: 6),
-
-                      // Action buttons
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _SmallActionBtn(
-                            label: context.tr('Edit'),
-                            icon: Icons.edit_outlined,
-                            color: const Color(0xFF5F2D82),
-                            onTap: onEdit,
-                          ),
-                          _SmallActionBtn(
-                            label: context.tr('Copy'),
-                            icon: Icons.copy_outlined,
-                            color: const Color(0xFF16A34A),
-                            onTap: onDuplicate,
-                          ),
-                          _SmallActionBtn(
-                            label: context.tr('Del'),
-                            icon: Icons.delete_outline,
-                            color: Colors.red.shade600,
-                            onTap: onDelete,
-                          ),
-                        ],
-                      ),
-                    ],
+                    const SizedBox(height: 10),
+                    _InventoryFilterRow(
+                      selected: inventoryFilter,
+                      counts: counts,
+                      onChanged: (f) {
+                        HapticFeedback.selectionClick();
+                        ref
+                                .read(merchantInventoryFilterProvider.notifier)
+                                .state =
+                            f;
+                      },
+                    ),
                   ],
                 ),
               ),
             ),
+            _buildItems(
+              menuAsync: menuAsync,
+              scoped: scoped,
+              inventoryFilter: inventoryFilter,
+              searchQuery: searchQuery,
+              selectedCategory: selectedCategory,
+              canEdit: canEdit,
+            ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItems({
+    required AsyncValue<MenuResponse?> menuAsync,
+    required List<MenuItemDto> scoped,
+    required MerchantInventoryFilter inventoryFilter,
+    required String searchQuery,
+    required int? selectedCategory,
+    required bool canEdit,
+  }) {
+    final menu = menuAsync.value;
+
+    if (menuAsync.hasError && menu == null) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _ErrorState(
+          error: ApiErrorMapper.message(menuAsync.error!),
+          onRetry: _refreshMenu,
         ),
+      );
+    }
+    if (menuAsync.isLoading && menu == null) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: CircularProgressIndicator(color: kMerchantPurple),
+        ),
+      );
+    }
+    if (menu == null) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: _EmptyState(hasFilter: false),
+      );
+    }
+
+    final filtered = filterMenuItemsByInventory(scoped, inventoryFilter);
+    if (filtered.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _EmptyState(
+          hasFilter:
+              selectedCategory != null ||
+              inventoryFilter != MerchantInventoryFilter.all ||
+              searchQuery.isNotEmpty,
+          searchQuery: searchQuery,
+        ),
+      );
+    }
+
+    final width = MediaQuery.sizeOf(context).width;
+    const gap = 12.0;
+    final cardWidth = (width - 32 - gap) / 2;
+    final anyTracked = filtered.any(
+      (i) => MenuItemInventory.fromMenuItem(i).trackStock,
+    );
+
+    return SliverPadding(
+      // Clear the Add Item button that floats over the bottom-right corner.
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          mainAxisExtent: merchantMenuCardHeight(
+            cardWidth: cardWidth,
+            canEdit: canEdit,
+            textScaler: MediaQuery.textScalerOf(context),
+            reserveStockRow: anyTracked,
+          ),
+        ),
+        delegate: SliverChildBuilderDelegate((ctx, i) {
+          final item = filtered[i];
+          final catName = _categoryName(menu.categories, item.menuCategoryId);
+          return MerchantMenuGridCard(
+            key: ValueKey(item.id),
+            item: item,
+            canEdit: canEdit,
+            reserveStockRow: anyTracked,
+            stockControls: MerchantMenuStockControls(
+              item: item,
+              onStockChanged: (s) async {
+                try {
+                  await updateMerchantItemStock(ref, item: item, newStock: s);
+                  await _refreshMenu();
+                } catch (e) {
+                  if (ctx.mounted) {
+                    SnackBarUtils.showError(ctx, ApiErrorMapper.message(e));
+                  }
+                }
+              },
+            ),
+            onEdit: () async {
+              await Navigator.push(
+                ctx,
+                MaterialPageRoute(
+                  builder: (_) => MerchantMenuEditItemScreen(
+                    initialItem: menuItemToEditFormMap(
+                      item,
+                      categoryName: catName,
+                      encodeOptions: jsonEncode,
+                    ),
+                  ),
+                ),
+              );
+              if (!mounted) return;
+              await _refreshMenu();
+            },
+            onDelete: () => confirmAndDeleteMerchantMenuItem(
+              ctx,
+              ref,
+              itemId: item.id,
+              itemName: item.name,
+            ),
+            onCopy: () async {
+              await duplicateMerchantMenuItem(ctx, ref, item: item);
+              if (!mounted) return;
+              await _refreshMenu();
+            },
+          );
+        }, childCount: filtered.length),
       ),
     );
   }
 }
 
-class _SmallActionBtn extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
+// ─── Header ──────────────────────────────────────────────────────────────────
+class _Header extends StatelessWidget {
+  final bool canEdit;
+  final MenuCategoryDto? category;
+  final ValueChanged<MenuCategoryDto> onEditCategory;
 
-  const _SmallActionBtn({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.onTap,
+  const _Header({
+    required this.canEdit,
+    required this.category,
+    required this.onEditCategory,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    final cat = category;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
         children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(height: 1),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'TT Fors',
-              fontSize: 8,
-              fontWeight: FontWeight.w600,
-              color: color,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.tr('Menu'),
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 26,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    color: context.txt(const Color(0xFF25232B)),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  context.tr(
+                    canEdit ? 'Manage your food items' : 'Your store menu',
+                  ),
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 14,
+                    color: context.sub(const Color(0xFF89858E)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (cat != null && canEdit)
+            TextButton.icon(
+              onPressed: () => onEditCategory(cat),
+              style: TextButton.styleFrom(
+                foregroundColor: context.acc(kMerchantPurple),
+                backgroundColor: kMerchantPurple.withValues(alpha: 0.08),
+                minimumSize: const Size(0, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const MerchantIcon(MerchantIcons.edit, size: 16),
+              label: Text(
+                context.tr('Edit category'),
+                style: const TextStyle(
+                  fontFamily: 'TT Fors',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Search + filter button ──────────────────────────────────────────────────
+class _SearchRow extends StatelessWidget {
+  final TextEditingController controller;
+  final String query;
+  final ValueChanged<String> onChanged;
+  final bool filterActive;
+  final VoidCallback onFilter;
+
+  const _SearchRow({
+    required this.controller,
+    required this.query,
+    required this.onChanged,
+    required this.filterActive,
+    required this.onFilter,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.sub(const Color(0xFF918A98));
+    final border = context.brd(const Color(0xFFECEAF0));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 48,
+              child: TextField(
+                controller: controller,
+                onChanged: onChanged,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(
+                  fontFamily: 'TT Fors',
+                  fontSize: 14,
+                  color: context.txt(const Color(0xFF302B36)),
+                ),
+                decoration: InputDecoration(
+                  hintText: context.tr('Search menu items...'),
+                  hintStyle: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 14,
+                    color: muted,
+                  ),
+                  filled: true,
+                  fillColor: context.surf(const Color(0xFFF5F4F7)),
+                  prefixIcon: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: MerchantIcon(
+                      MerchantIcons.search,
+                      size: 20,
+                      color: muted,
+                    ),
+                  ),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: context.tr('Clear search'),
+                          icon: MerchantIcon(MerchantIcons.close, size: 18, color: muted),
+                          onPressed: () {
+                            controller.clear();
+                            onChanged('');
+                          },
+                        ),
+                  contentPadding: EdgeInsets.zero,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: kMerchantPurple),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Tooltip(
+            message: context.tr('Filter by stock'),
+            child: Material(
+              color: kMerchantPurple.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onFilter,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      MerchantIcon(
+                        MerchantIcons.filter,
+                        size: 22,
+                        color: context.acc(kMerchantPurple),
+                      ),
+                      if (filterActive)
+                        const Positioned(
+                          top: 10,
+                          right: 10,
+                          child: _Dot(color: kMerchantPurple, size: 8),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -914,469 +615,270 @@ class _SmallActionBtn extends StatelessWidget {
   }
 }
 
-// ─── Pill button ──────────────────────────────────────────────────────────────
-class _PillButton extends StatefulWidget {
+// ─── Category row ────────────────────────────────────────────────────────────
+class _CategoryRow extends StatelessWidget {
+  final AsyncValue<MenuResponse?> menuAsync;
+  final int? selected;
+  final bool allSelected;
+  final bool canEdit;
+  final ValueChanged<int?> onSelect;
+  final VoidCallback onAdd;
+  final VoidCallback onRetry;
+
+  const _CategoryRow({
+    required this.menuAsync,
+    required this.selected,
+    required this.allSelected,
+    required this.canEdit,
+    required this.onSelect,
+    required this.onAdd,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 72,
+      child: menuAsync.when(
+        loading: () => const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: kMerchantPurple,
+            ),
+          ),
+        ),
+        error: (_, _) => Center(
+          child: TextButton.icon(
+            onPressed: onRetry,
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: context.acc(kMerchantPurple),
+            ),
+            label: Text(
+              context.tr('Retry'),
+              style: TextStyle(
+                fontFamily: 'TT Fors',
+                color: context.acc(kMerchantPurple),
+              ),
+            ),
+          ),
+        ),
+        data: (menu) {
+          final cats = menu?.categories ?? const <MenuCategoryDto>[];
+          return ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _CategoryChip(
+                label: context.tr('All'),
+                icon: MerchantIcons.grid,
+                isSelected: allSelected,
+                onTap: () => onSelect(null),
+              ),
+              for (final cat in cats)
+                _CategoryChip(
+                  label: cat.name,
+                  icon: MerchantIcons.forCategory(cat.name),
+                  isSelected: selected == cat.id,
+                  onTap: () => onSelect(cat.id),
+                ),
+              if (canEdit)
+                _CategoryChip(
+                  label: context.tr('Add category'),
+                  icon: MerchantIcons.plus,
+                  isSelected: false,
+                  onTap: onAdd,
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final MerchantIconData icon;
+  final bool isSelected;
   final VoidCallback onTap;
-  const _PillButton({
+
+  const _CategoryChip({
     required this.label,
     required this.icon,
+    required this.isSelected,
     required this.onTap,
   });
 
   @override
-  State<_PillButton> createState() => _PillButtonState();
-}
-
-class _PillButtonState extends State<_PillButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _p = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-  );
-
-  @override
-  void dispose() {
-    _p.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _p,
-    builder: (_, child) =>
-        Transform.scale(scale: 1.0 - .03 * _p.value, child: child),
-    child: GestureDetector(
-      onTapDown: (_) => _p.forward(),
-      onTapUp: (_) => _p.reverse(),
-      onTapCancel: () => _p.reverse(),
-      onTap: widget.onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: const Color(0xFF5F2D82).withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: const Color(0xFF5F2D82).withValues(alpha: .18),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(widget.icon, size: 14, color: context.acc(const Color(0xFF5F2D82))),
-            const SizedBox(width: 5),
-            Text(
-              widget.label,
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: context.acc(Color(0xFF5F2D82)),
+  Widget build(BuildContext context) {
+    final fg = isSelected
+        ? Colors.white
+        : context.txt(const Color(0xFF302B36));
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        child: Material(
+          color: isSelected
+              ? kMerchantPurple
+              : context.surf(const Color(0xFFF5F4F7)),
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 72, maxWidth: 112),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isSelected
+                      ? kMerchantPurple
+                      : context.brd(const Color(0xFFECEAF0)),
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  MerchantIcon(icon, size: 24, color: fg),
+                  const SizedBox(height: 4),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'TT Fors',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-// ─── Inventory filter row ─────────────────────────────────────────────────────
+// ─── Inventory filter chips ──────────────────────────────────────────────────
+class _FilterSpec {
+  final MerchantInventoryFilter filter;
+  final String label;
+  final Color color;
+  final MerchantIconData icon;
+  const _FilterSpec(this.filter, this.label, this.color, this.icon);
+}
+
+const _filterSpecs = [
+  _FilterSpec(MerchantInventoryFilter.all, 'All', kMerchantPurple, MerchantIcons.grid),
+  _FilterSpec(MerchantInventoryFilter.inStock, 'In Stock', kMerchantInStock, MerchantIcons.inStock),
+  _FilterSpec(MerchantInventoryFilter.lowStock, 'Low Stock', kMerchantLowStock, MerchantIcons.lowStock),
+  _FilterSpec(MerchantInventoryFilter.soldOut, 'Sold Out', kMerchantSoldOut, MerchantIcons.soldOut),
+];
+
 class _InventoryFilterRow extends StatelessWidget {
   final MerchantInventoryFilter selected;
-  final bool isDark;
+  final Map<MerchantInventoryFilter, int> counts;
   final ValueChanged<MerchantInventoryFilter> onChanged;
 
   const _InventoryFilterRow({
     required this.selected,
-    required this.isDark,
+    required this.counts,
     required this.onChanged,
   });
-
-  static const _filters = [
-    (MerchantInventoryFilter.all, 'All', Color(0xFF5F2D82)),
-    (MerchantInventoryFilter.inStock, 'In Stock', Color(0xFF16A34A)),
-    (MerchantInventoryFilter.lowStock, 'Low Stock', Color(0xFFD97706)),
-    (MerchantInventoryFilter.soldOut, 'Sold Out', Color(0xFFDC2626)),
-  ];
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: _filters.map((f) {
-          final isSelected = selected == f.$1;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: _FilterChip(
-              label: f.$2,
-              color: f.$3,
-              isSelected: isSelected,
-              isDark: isDark,
-              onTap: () => onChanged(f.$1),
+        children: [
+          for (final spec in _filterSpecs)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _FilterChip(
+                label: '${context.tr(spec.label)} (${counts[spec.filter] ?? 0})',
+                icon: spec.icon,
+                color: spec.color,
+                isSelected: selected == spec.filter,
+                onTap: () => onChanged(spec.filter),
+              ),
             ),
-          );
-        }).toList(),
+        ],
       ),
     );
   }
 }
 
-class _FilterChip extends StatefulWidget {
+class _FilterChip extends StatelessWidget {
   final String label;
+  final MerchantIconData icon;
   final Color color;
   final bool isSelected;
-  final bool isDark;
   final VoidCallback onTap;
 
   const _FilterChip({
     required this.label,
+    required this.icon,
     required this.color,
     required this.isSelected,
-    required this.isDark,
     required this.onTap,
   });
 
   @override
-  State<_FilterChip> createState() => _FilterChipState();
-}
-
-class _FilterChipState extends State<_FilterChip>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _p = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-  );
-
-  @override
-  void dispose() {
-    _p.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => _p.forward(),
-      onTapUp: (_) => _p.reverse(),
-      onTapCancel: () => _p.reverse(),
-      onTap: widget.onTap,
-      child: AnimatedBuilder(
-        animation: _p,
-        builder: (_, child) =>
-            Transform.scale(scale: 1.0 - .025 * _p.value, child: child),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: widget.isSelected
-                ? LinearGradient(
-                    colors: [
-                      Color.lerp(widget.color, Colors.white, .15)!,
-                      widget.color,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  )
-                : null,
-            color: widget.isSelected
-                ? null
-                : (widget.isDark ? const Color(0xFF1E1730) : Colors.white),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: widget.isSelected
-                  ? widget.color
-                  : (widget.isDark
-                        ? const Color(0xFF2E2540)
-                        : const Color(0xFFEDE9F2)),
-              width: widget.isSelected ? 0 : 1,
-            ),
-            boxShadow: widget.isSelected
-                ? [
-                    BoxShadow(
-                      color: widget.color.withValues(alpha: .30),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                      spreadRadius: -3,
-                    ),
-                  ]
-                : [],
-          ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontFamily: 'TT Fors',
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: widget.isSelected
-                  ? Colors.white
-                  : (widget.isDark
-                        ? const Color(0xFF9A85B8)
-                        : const Color(0xFF776F80)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Menu item card ───────────────────────────────────────────────────────────
-class _MenuItemCard extends StatefulWidget {
-  final MenuItemDto item;
-  final String categoryName;
-  final bool isDark;
-  final Widget inventoryBadge;
-  final Widget stockControls;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-  final VoidCallback onDuplicate;
-
-  const _MenuItemCard({
-    required this.item,
-    required this.categoryName,
-    required this.isDark,
-    required this.inventoryBadge,
-    required this.stockControls,
-    required this.onEdit,
-    required this.onDelete,
-    required this.onDuplicate,
-  });
-
-  @override
-  State<_MenuItemCard> createState() => _MenuItemCardState();
-}
-
-class _MenuItemCardState extends State<_MenuItemCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-  );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = widget.isDark;
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (_, child) =>
-          Transform.scale(scale: 1.0 - .012 * _press.value, child: child),
-      child: GestureDetector(
-        onTapDown: (_) => _press.forward(),
-        onTapUp: (_) => _press.reverse(),
-        onTapCancel: () => _press.reverse(),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          widget.onEdit();
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E1730) : Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isDark ? const Color(0xFF2E2540) : const Color(0xFFEDE9F2),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(
-                  0xFF5F2D82,
-                ).withValues(alpha: isDark ? .08 : .04),
-                blurRadius: 14,
-                offset: const Offset(0, 3),
-                spreadRadius: -4,
+    final fg = isSelected
+        ? Colors.white
+        : context.txt(const Color(0xFF302B36));
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Material(
+        color: isSelected ? kMerchantPurple : context.surf(Colors.white),
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isSelected
+                    ? kMerchantPurple
+                    : context.brd(const Color(0xFFECEAF0)),
               ),
-            ],
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Image
-              ClipRRect(
-                borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(18),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MerchantIcon(
+                  icon,
+                  size: 16,
+                  color: isSelected ? Colors.white : color,
                 ),
-                child: SizedBox(
-                  width: 88,
-                  height: 100,
-                  child:
-                      widget.item.imageUrl != null &&
-                          widget.item.imageUrl!.isNotEmpty
-                      ? MenuImageWidget(
-                          source: widget.item.imageUrl,
-                          fit: BoxFit.cover,
-                          placeholder: Container(
-                            color: context.surf(const Color(0xFFEDD9FF)),
-                            child: const Icon(
-                              Icons.restaurant_rounded,
-                              size: 32,
-                              color: Color(0xFF9B70CC),
-                            ),
-                          ),
-                        )
-                      : Container(
-                          color: context.surf(const Color(0xFFEDD9FF)),
-                          child: const Icon(
-                            Icons.restaurant_rounded,
-                            size: 32,
-                            color: Color(0xFF9B70CC),
-                          ),
-                        ),
-                ),
-              ),
-
-              // Details
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Name + price row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.item.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: 'TT Fors',
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: isDark
-                                    ? Colors.white
-                                    : const Color(0xFF1A0A2E),
-                                height: 1.3,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(
-                                0xFF5F2D82,
-                              ).withValues(alpha: .09),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '₱${widget.item.price.toStringAsFixed(2)}',
-                              style: TextStyle(
-                                fontFamily: 'TT Fors',
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: context.acc(Color(0xFF5F2D82)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 3),
-
-                      // Category chip
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.withValues(alpha: .10),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          widget.categoryName,
-                          style: TextStyle(
-                            fontFamily: 'TT Fors',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: isDark
-                                ? const Color(0xFF9A85B8)
-                                : const Color(0xFFAA90C0),
-                          ),
-                        ),
-                      ),
-
-                      if ((widget.item.description ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.item.description!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'TT Fors',
-                            fontSize: 11,
-                            color: isDark
-                                ? const Color(0xFF9A85B8)
-                                : const Color(0xFFAA90C0),
-                            height: 1.3,
-                          ),
-                        ),
-                      ],
-
-                      const SizedBox(height: 6),
-                      widget.inventoryBadge,
-                      const SizedBox(height: 4),
-
-                      // Actions row
-                      Row(
-                        children: [
-                          widget.stockControls,
-                          const Spacer(),
-                          _ActionBtn(
-                            label: context.tr('Edit'),
-                            color: const Color(0xFF5F2D82),
-                            onTap: widget.onEdit,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            '·',
-                            style: TextStyle(
-                              color: isDark
-                                  ? const Color(0xFF2E2540)
-                                  : Colors.grey.shade300,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          _ActionBtn(
-                            label: context.tr('Dup'),
-                            color: const Color(0xFF16A34A),
-                            onTap: widget.onDuplicate,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            '·',
-                            style: TextStyle(
-                              color: isDark
-                                  ? const Color(0xFF2E2540)
-                                  : Colors.grey.shade300,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          _ActionBtn(
-                            label: context.tr('Del'),
-                            color: Colors.red.shade600,
-                            onTap: widget.onDelete,
-                          ),
-                        ],
-                      ),
-                    ],
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1384,123 +886,80 @@ class _MenuItemCardState extends State<_MenuItemCard>
   }
 }
 
-class _ActionBtn extends StatelessWidget {
-  final String label;
+class _Dot extends StatelessWidget {
   final Color color;
-  final VoidCallback onTap;
-  const _ActionBtn({
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
+  final double size;
+  const _Dot({required this.color, this.size = 9});
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: () {
-      HapticFeedback.selectionClick();
-      onTap();
-    },
-    child: Text(
-      label,
-      style: TextStyle(
-        fontFamily: 'TT Fors',
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: color,
-      ),
-    ),
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
   );
 }
 
-// ─── Empty menu state ─────────────────────────────────────────────────────────
-class _EmptyMenuState extends StatelessWidget {
-  final bool isDark;
-  final AnimationController pulse;
+// ─── Empty + error states ────────────────────────────────────────────────────
+class _EmptyState extends StatelessWidget {
   final bool hasFilter;
   final String searchQuery;
 
-  const _EmptyMenuState({
-    required this.isDark,
-    required this.pulse,
-    required this.hasFilter,
-    this.searchQuery = '',
-  });
+  const _EmptyState({required this.hasFilter, this.searchQuery = ''});
 
   @override
   Widget build(BuildContext context) {
-    final bool isSearching = searchQuery.isNotEmpty;
-
+    final searching = searchQuery.isNotEmpty;
+    final muted = context.sub(const Color(0xFF918A98));
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedBuilder(
-              animation: pulse,
-              builder: (_, _) => Transform.scale(
-                scale: 1.0 + .04 * pulse.value,
-                child: Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(
-                      0xFF5F2D82,
-                    ).withValues(alpha: .08 + .04 * pulse.value),
-                    border: Border.all(
-                      color: const Color(
-                        0xFF5F2D82,
-                      ).withValues(alpha: .12 + .06 * pulse.value),
-                      width: 8,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(
-                          0xFF5F2D82,
-                        ).withValues(alpha: .10 * pulse.value),
-                        blurRadius: 20,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    isSearching
-                        ? Icons.search_off
-                        : Icons.restaurant_menu_rounded,
-                    size: 36,
-                    color: context.acc(const Color(0xFF6D3EA0)),
-                  ),
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: kMerchantPurple.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: MerchantIcon(
+                  searching ? MerchantIcons.search : MerchantIcons.utensils,
+                  size: 32,
+                  color: context.acc(kMerchantPurple),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             Text(
-              isSearching
-                  ? 'No items found'
-                  : (hasFilter ? 'Nothing found' : 'Menu is empty'),
+              context.tr(
+                searching
+                    ? 'No items found'
+                    : (hasFilter ? 'Nothing found' : 'Menu is empty'),
+              ),
               style: TextStyle(
                 fontFamily: 'TT Fors',
-                fontSize: 18,
+                fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: isDark ? Colors.white : const Color(0xFF1A0A2E),
+                color: context.txt(const Color(0xFF1A0A2E)),
               ),
             ),
             const SizedBox(height: 6),
             Text(
-              isSearching
-                  ? 'Try searching with different keywords'
-                  : (hasFilter
-                        ? 'No items match this filter.'
-                        : 'Tap + to add your first menu item.'),
+              context.tr(
+                searching
+                    ? 'Try searching with different keywords'
+                    : (hasFilter
+                          ? 'No items match this filter.'
+                          : 'Tap Add Item to add your first menu item.'),
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'TT Fors',
                 fontSize: 13,
                 height: 1.5,
-                color: isDark
-                    ? const Color(0xFF9A85B8)
-                    : const Color(0xFFAA90C0),
+                color: muted,
               ),
             ),
           ],
@@ -1510,29 +969,24 @@ class _EmptyMenuState extends StatelessWidget {
   }
 }
 
-// ─── Error state ──────────────────────────────────────────────────────────────
 class _ErrorState extends StatelessWidget {
   final String error;
-  final bool isDark;
   final VoidCallback onRetry;
-  const _ErrorState({
-    required this.error,
-    required this.isDark,
-    required this.onRetry,
-  });
+
+  const _ErrorState({required this.error, required this.onRetry});
 
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             width: 56,
             height: 56,
             decoration: BoxDecoration(
-              color: Colors.red.withValues(alpha: .08),
+              color: Colors.red.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(16),
             ),
             child: const Icon(
@@ -1547,7 +1001,7 @@ class _ErrorState extends StatelessWidget {
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontFamily: 'TT Fors',
-              fontSize: 12,
+              fontSize: 13,
               color: Colors.red,
             ),
           ),
@@ -1555,13 +1009,17 @@ class _ErrorState extends StatelessWidget {
           FilledButton.icon(
             onPressed: onRetry,
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF5F2D82),
+              backgroundColor: kMerchantPurple,
+              minimumSize: const Size(0, 44),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
             icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: Text(context.tr('Retry'), style: TextStyle(fontFamily: 'TT Fors')),
+            label: Text(
+              context.tr('Retry'),
+              style: const TextStyle(fontFamily: 'TT Fors'),
+            ),
           ),
         ],
       ),

@@ -1,18 +1,21 @@
-import '../../../../provider/main/merchantside/merchant_food_detail_provider.dart';
-import '../../../../../core/utils/menu_item_options.dart';
-import '../../../../widgets/main/merchantside/menu/merchant_menu_setup_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../../core/utils/responsive_utils.dart';
-import '../../../../../core/utils/merchant_grid_layout_utils.dart';
-import '../../../../widgets/common/menu_image_widget.dart';
-import '../../../../provider/main/merchantside/merchant_menu_provider.dart';
-import '../../../../widgets/widgets.dart';
-import '../../../../provider/main/merchantside/merchant_nav_provider.dart';
-import '../../food_detail_screen.dart';
-import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../../core/utils/app_localization.dart';
+import '../../../../../core/utils/dark_aware_colors.dart';
+import '../../../../../core/utils/menu_item_options.dart';
+import '../../../../../core/utils/merchant_item_inventory_utils.dart';
+import '../../../../../data/data_source/dto/merchant/menu_item_dto.dart';
+import '../../../../../data/data_source/merchant_remote_datasource.dart' show MenuResponse;
+import '../../../../provider/main/merchantside/merchant_food_detail_provider.dart';
+import '../../../../provider/main/merchantside/merchant_menu_provider.dart';
+import '../../../../provider/main/merchantside/merchant_nav_provider.dart';
+import '../../../../widgets/common/menu_image_widget.dart';
+import '../../../../widgets/common/merchant_icons.dart';
+import '../../../../widgets/main/merchantside/menu/merchant_menu_grid_card.dart'
+    show kMerchantInStock, kMerchantLowStock, kMerchantPurple, kMerchantSoldOut;
+import '../../../../widgets/main/merchantside/menu/merchant_menu_setup_card.dart';
+import '../../food_detail_screen.dart';
 
 /// Choices are stored as `{label, price}`; empty means the item has none.
 List<MerchantFoodSizeOption> _bookChoices(List<MenuOptionChoice> choices) =>
@@ -33,6 +36,28 @@ List<MerchantFoodSizeOption> bookItemFlavors(Map<String, dynamic>? options) =>
 List<MerchantFoodSizeOption> bookItemAddons(Map<String, dynamic>? options) =>
     _bookChoices(MenuItemOptionGroups.fromApiMap(options).addons);
 
+
+/// Stock badge for a card, using the same rules as the Menu tab. Items that
+/// don't track stock show a badge only when they are unavailable.
+enum BookItemStatus { inStock, lowStock, soldOut }
+
+BookItemStatus? bookItemStatus(MenuItemDto item) {
+  final inv = MenuItemInventory.fromMenuItem(item);
+  if (inv.isSoldOut || !item.isAvailable) return BookItemStatus.soldOut;
+  if (!inv.trackStock) return null;
+  return inv.isLowStock ? BookItemStatus.lowStock : BookItemStatus.inStock;
+}
+
+/// Card height for the Book grid: image plus name (2 lines), category and the
+/// price row, all scaled with the user's text size.
+double bookCardHeight({required double cardWidth, required TextScaler scaler}) {
+  final image = cardWidth * 0.72;
+  final name = scaler.scale(12.5) * 1.25 * 2;
+  final cat = scaler.scale(10.5) * 1.25;
+  final row = scaler.scale(14) * 1.3 > 26 ? scaler.scale(14) * 1.3 : 26.0;
+  return 8 + image + 8 + name + 2 + cat + 6 + row + 8;
+}
+
 class MerchantBookView extends ConsumerStatefulWidget {
   const MerchantBookView({super.key});
 
@@ -40,680 +65,665 @@ class MerchantBookView extends ConsumerStatefulWidget {
   ConsumerState<MerchantBookView> createState() => _MerchantBookViewState();
 }
 
-class _MerchantBookViewState extends ConsumerState<MerchantBookView>
-    with TickerProviderStateMixin {
-  late final AnimationController _entrance = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 700),
-  )..forward();
-  late final AnimationController _emptyPulse = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 2),
-  )..repeat(reverse: true);
+class _MerchantBookViewState extends ConsumerState<MerchantBookView> {
+  late final TextEditingController _search = TextEditingController(
+    text: ref.read(merchantMenuSearchQueryProvider),
+  );
 
-  Widget _reveal(int i, Widget child) {
-    final fade = CurvedAnimation(
-      parent: _entrance,
-      curve: Interval((i * .10).clamp(0.0, .5), 1.0, curve: Curves.easeOut),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return FadeTransition(
-      opacity: fade,
-      child: SlideTransition(
-        position: fade.drive(
-          Tween(begin: const Offset(0, .04), end: Offset.zero),
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _setSearch(String q) =>
+      ref.read(merchantMenuSearchQueryProvider.notifier).state = q;
+
+  void _selectCategory(int? id) {
+    HapticFeedback.selectionClick();
+    ref.read(selectedCategoryProvider.notifier).state = id;
+    _search.clear();
+    _setSearch('');
+  }
+
+  void _openItem(MenuItemDto item) {
+    Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (_, anim, _) => FadeTransition(
+          opacity: anim,
+          child: FoodDetailScreen(
+            menuItemId: item.id,
+            foodName: item.name,
+            foodImage: item.imageUrl,
+            price: 'PHP ${item.price.toStringAsFixed(2)}',
+            description: item.description ?? '',
+            sizes: bookItemSizes(item.options),
+            flavors: bookItemFlavors(item.options),
+            addons: bookItemAddons(item.options),
+          ),
         ),
-        child: child,
+        transitionDuration: const Duration(milliseconds: 300),
       ),
     );
   }
 
   @override
-  void dispose() {
-    _entrance.dispose();
-    _emptyPulse.dispose();
-    super.dispose();
+  Widget build(BuildContext context) {
+    final menuAsync = ref.watch(merchantMenuProvider);
+    final selectedCategory = ref.watch(selectedCategoryProvider);
+    final query = ref.watch(merchantMenuSearchQueryProvider);
+    final items = ref.watch(filteredMenuItemsProvider);
+    final searching = query.trim().isNotEmpty;
+    final noCategories =
+        menuAsync.hasValue &&
+        !menuAsync.isLoading &&
+        !menuAsync.hasError &&
+        (menuAsync.value?.categories.isEmpty ?? true);
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('Menu'),
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -.6,
+                          color: context.txt(const Color(0xFF1A0A2E)),
+                        ),
+                      ),
+                      Text(
+                        context.tr('Browse your menu categories'),
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: 12.5,
+                          color: context.isDarkUI
+                              ? const Color(0xFF9A85B8)
+                              : const Color(0xFFAA90C0),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!noCategories && menuAsync.hasValue)
+                  Text(
+                    '${items.length} ${context.tr('items')}',
+                    style: TextStyle(
+                      fontFamily: 'TT Fors',
+                      fontSize: 12,
+                      color: context.sub(const Color(0xFF918A98)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (noCategories)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            sliver: SliverToBoxAdapter(
+              child: MerchantMenuSetupCard(
+                isDark: context.isDarkUI,
+                onAction: ref.watch(canEditMerchantMenuProvider)
+                    ? () {
+                        HapticFeedback.selectionClick();
+                        ref.read(merchantNavProvider.notifier).state =
+                            MerchantNavType.menu;
+                      }
+                    : null,
+              ),
+            ),
+          )
+        else ...[
+          SliverToBoxAdapter(
+            child: _SearchField(
+              controller: _search,
+              query: query,
+              onChanged: _setSearch,
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: _CategoryRow(
+              menuAsync: menuAsync,
+              selected: searching ? null : selectedCategory,
+              allSelected: !searching && selectedCategory == null,
+              onSelect: _selectCategory,
+              onRetry: () => ref.invalidate(merchantMenuProvider),
+            ),
+          ),
+          if (items.isEmpty && menuAsync.hasValue)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _EmptyItemsState(hasFilter: searching || selectedCategory != null),
+            )
+          else
+            SliverLayoutBuilder(
+              builder: (context, c) {
+                final w = c.crossAxisExtent;
+                final cols = w >= 900 ? 4 : (w >= 600 ? 3 : 2);
+                const hp = 16.0;
+                const gap = 10.0;
+                final cardW = (w - hp * 2 - gap * (cols - 1)) / cols;
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(hp, 4, hp, 24),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: gap,
+                      crossAxisSpacing: gap,
+                      mainAxisExtent: bookCardHeight(
+                        cardWidth: cardW,
+                        scaler: MediaQuery.textScalerOf(context),
+                      ),
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => _BookItemCard(
+                        item: items[i],
+                        categoryName: _categoryName(menuAsync.value, items[i]),
+                        onTap: () => _openItem(items[i]),
+                      ),
+                      childCount: items.length,
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ],
+    );
   }
+
+  static String _categoryName(MenuResponse? menu, MenuItemDto item) {
+    final fromItem = item.category?.name;
+    if (fromItem != null && fromItem.isNotEmpty) return fromItem;
+    for (final c in menu?.categories ?? const <MenuCategoryDto>[]) {
+      if (c.id == item.menuCategoryId) return c.name;
+    }
+    return '';
+  }
+}
+
+// ─── Search ───────────────────────────────────────────────────────────────────
+class _SearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final String query;
+  final ValueChanged<String> onChanged;
+
+  const _SearchField({
+    required this.controller,
+    required this.query,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final hp = ResponsiveUtils.horizontalPadding(context);
-    final menuAsync = ref.watch(merchantMenuProvider);
-    final selectedCategory = ref.watch(selectedCategoryProvider);
-    final filteredItems = ref.watch(filteredMenuItemsProvider);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ── Header ─────────────────────────────────────────────────────
-        _reveal(
-          0,
-          Padding(
-            padding: EdgeInsets.fromLTRB(hp, 18, hp, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr('Menu'),
-                  style: TextStyle(
-                    fontFamily: 'TT Fors',
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -.6,
-                    color: isDark ? Colors.white : const Color(0xFF1A0A2E),
+    final muted = context.sub(const Color(0xFF918A98));
+    final border = context.brd(const Color(0xFFE6E1EC));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: SizedBox(
+        height: 48,
+        child: TextField(
+          controller: controller,
+          onChanged: onChanged,
+          textInputAction: TextInputAction.search,
+          style: TextStyle(
+            fontFamily: 'TT Fors',
+            fontSize: 14,
+            color: context.txt(const Color(0xFF302B36)),
+          ),
+          decoration: InputDecoration(
+            hintText: context.tr('Search menu items...'),
+            hintStyle: TextStyle(fontFamily: 'TT Fors', fontSize: 14, color: muted),
+            filled: true,
+            fillColor: context.surf(Colors.white),
+            prefixIcon: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: MerchantIcon(MerchantIcons.search, size: 20, color: muted),
+            ),
+            prefixIconConstraints: const BoxConstraints(minWidth: 48),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: context.tr('Clear search'),
+                    icon: MerchantIcon(MerchantIcons.close, size: 18, color: muted),
+                    onPressed: () {
+                      controller.clear();
+                      onChanged('');
+                    },
                   ),
+            contentPadding: EdgeInsets.zero,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: kMerchantPurple, width: 1.4),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Categories ───────────────────────────────────────────────────────────────
+class _CategoryRow extends StatelessWidget {
+  final AsyncValue<MenuResponse?> menuAsync;
+  final int? selected;
+  final bool allSelected;
+  final ValueChanged<int?> onSelect;
+  final VoidCallback onRetry;
+
+  const _CategoryRow({
+    required this.menuAsync,
+    required this.selected,
+    required this.allSelected,
+    required this.onSelect,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scaled = MediaQuery.textScalerOf(context).scale(10.5) * 2.6;
+    return SizedBox(
+      height: 60 + scaled,
+      child: menuAsync.when(
+        loading: () => const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2, color: kMerchantPurple),
+          ),
+        ),
+        error: (_, _) => Center(
+          child: TextButton(
+            onPressed: onRetry,
+            child: Text(
+              context.tr('Retry'),
+              style: TextStyle(
+                fontFamily: 'TT Fors',
+                color: context.acc(kMerchantPurple),
+              ),
+            ),
+          ),
+        ),
+        data: (menu) {
+          final cats = menu?.categories ?? const <MenuCategoryDto>[];
+          return ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _CategoryChip(
+                label: context.tr('All'),
+                icon: MerchantIcons.grid,
+                isSelected: allSelected,
+                onTap: () => onSelect(null),
+              ),
+              for (final cat in cats)
+                _CategoryChip(
+                  label: cat.name,
+                  icon: MerchantIcons.forCategory(cat.name),
+                  imageUrl: cat.imageUrl,
+                  isSelected: selected == cat.id,
+                  onTap: () => onSelect(selected == cat.id ? null : cat.id),
                 ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  final String label;
+  final MerchantIconData icon;
+  final String? imageUrl;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _CategoryChip({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+    this.imageUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasImage = imageUrl != null && imageUrl!.trim().isNotEmpty;
+    final fg = isSelected ? Colors.white : context.acc(const Color(0xFF8B6FA8));
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: SizedBox(
+            width: 68,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 48,
+                  height: 48,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? kMerchantPurple
+                        : context.surf(Colors.white),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected
+                          ? kMerchantPurple
+                          : context.brd(const Color(0xFFE6E1EC)),
+                    ),
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                              color: kMerchantPurple.withValues(alpha: .35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                              spreadRadius: -2,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: hasImage && !isSelected
+                      ? MenuImageWidget(
+                          source: imageUrl,
+                          fit: BoxFit.cover,
+                          placeholder: MerchantIcon(icon, size: 24, color: fg),
+                        )
+                      : MerchantIcon(icon, size: 24, color: fg),
+                ),
+                const SizedBox(height: 5),
                 Text(
-                  context.tr('Browse your menu categories'),
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'TT Fors',
-                    fontSize: 12.5,
-                    color: isDark
-                        ? const Color(0xFF9A85B8)
-                        : const Color(0xFFAA90C0),
+                    fontSize: 10.5,
+                    height: 1.15,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected
+                        ? context.acc(kMerchantPurple)
+                        : context.sub(const Color(0xFF6B6573)),
                   ),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
 
-        const SizedBox(height: 16),
+// ─── Item card ────────────────────────────────────────────────────────────────
+class _BookItemCard extends StatelessWidget {
+  final MenuItemDto item;
+  final String categoryName;
+  final VoidCallback onTap;
 
-        if (menuAsync.hasValue &&
-            !menuAsync.isLoading &&
-            !menuAsync.hasError &&
-            (menuAsync.value?.categories.isEmpty ?? true))
-          Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(hp, 4, hp, 24),
-              child: _reveal(
-                1,
-                MerchantMenuSetupCard(
-                  isDark: isDark,
-                  onAction: ref.watch(canEditMerchantMenuProvider)
-                      ? () {
-                          HapticFeedback.selectionClick();
-                          ref.read(merchantNavProvider.notifier).state =
-                              MerchantNavType.menu;
-                        }
-                      : null,
+  const _BookItemCard({
+    required this.item,
+    required this.categoryName,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDarkUI;
+    final status = bookItemStatus(item);
+    final hasImage = item.imageUrl != null && item.imageUrl!.trim().isNotEmpty;
+
+    return Semantics(
+      button: true,
+      label: item.name,
+      child: Material(
+        color: context.surf(Colors.white),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              // Needs its own fill, or the purple shadow shows through the card.
+              color: context.surf(Colors.white),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: context.brd(const Color(0xFFECEAF0)), width: 0.6),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF8B3FC8).withValues(alpha: dark ? .12 : .07),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                  spreadRadius: -2,
                 ),
-              ),
+              ],
             ),
-          )
-        else ...[
-          // ── Category chips ──────────────────────────────────────────────
-          _reveal(
-            1,
-            SizedBox(
-              height: 92,
-              child: menuAsync.when(
-                loading: () => const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFF5F2D82),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 1 / 0.72,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (hasImage)
+                          MenuImageWidget(
+                            source: item.imageUrl,
+                            fit: BoxFit.cover,
+                            placeholder: const _ImagePlaceholder(),
+                          )
+                        else
+                          const _ImagePlaceholder(),
+                        if (status != null)
+                          Positioned(
+                            top: 6,
+                            left: 6,
+                            child: _StatusBadge(status: status),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                error: (e, _) => Center(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.wifi_off_rounded,
-                        size: 16,
-                        color: context.sub(Color(0xFF9A85B8)),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () => ref.invalidate(merchantMenuProvider),
+                const SizedBox(height: 8),
+                Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 12.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                    color: context.txt(const Color(0xFF1F1B24)),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  categoryName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: 10.5,
+                    height: 1.25,
+                    color: context.sub(const Color(0xFF918A98)),
+                  ),
+                ),
+                const Spacer(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
                         child: Text(
-                          context.tr('Retry'),
+                          '₱${item.price.toStringAsFixed(2)}',
+                          maxLines: 1,
                           style: TextStyle(
                             fontFamily: 'TT Fors',
-                            color: context.acc(Color(0xFF5F2D82)),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: context.acc(kMerchantPurple),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                data: (menu) {
-                  if (menu == null || menu.categories.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.symmetric(horizontal: hp),
-                    itemCount: menu.categories.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
-                    itemBuilder: (context, i) {
-                      final cat = menu.categories[i];
-                      final sel = selectedCategory == cat.id;
-                      return _AnimatedCategoryChip(
-                        label: cat.name,
-                        icon: cat.iconEmoji ?? '🍽️',
-                        imageUrl: cat.imageUrl,
-                        isSelected: sel,
-                        index: i,
-                        entrance: _entrance,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          ref.read(selectedCategoryProvider.notifier).state =
-                              sel ? null : cat.id;
-                        },
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ),
-
-          // ── Divider ─────────────────────────────────────────────────────
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: hp, vertical: 12),
-            child: Container(
-              height: 1,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    const Color(0xFF5F2D82).withValues(alpha: .12),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // ── Items grid ──────────────────────────────────────────────────
-          Expanded(
-            child: filteredItems.isEmpty
-                ? _EmptyItemsState(
-                    pulse: _emptyPulse,
-                    isDark: isDark,
-                    hasFilter: selectedCategory != null,
-                  )
-                : _AnimatedItemGrid(
-                    items: filteredItems,
-                    entrance: _entrance,
-                    hp: hp,
-                    onItemTap: (item) => Navigator.push(
-                      context,
-                      PageRouteBuilder(
-                        pageBuilder: (_, anim, _) => FadeTransition(
-                          opacity: anim,
-                          child: FoodDetailScreen(
-                            menuItemId: item.id as int?,
-                            foodName: item.name,
-                            foodImage: item.imageUrl,
-                            price: 'PHP ${item.price.toStringAsFixed(2)}',
-                            description: item.description ?? '',
-                            sizes: bookItemSizes(item.options),
-                            flavors: bookItemFlavors(item.options),
-                            addons: bookItemAddons(item.options),
-                          ),
-                        ),
-                        transitionDuration: const Duration(milliseconds: 300),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: context.surf(const Color(0xFFF1EBFA)),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      alignment: Alignment.center,
+                      child: MerchantIcon(
+                        MerchantIcons.chevronRight,
+                        size: 15,
+                        color: context.acc(kMerchantPurple),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ImagePlaceholder extends StatelessWidget {
+  const _ImagePlaceholder();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: context.surf(const Color(0xFFF1EBFA)),
+    alignment: Alignment.center,
+    child: MerchantIcon(
+      MerchantIcons.utensils,
+      size: 30,
+      color: context.acc(const Color(0xFF9B70CC)),
+      duotone: true,
+    ),
+  );
+}
+
+class _StatusBadge extends StatelessWidget {
+  final BookItemStatus status;
+  const _StatusBadge({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      BookItemStatus.inStock => ('In Stock', kMerchantInStock),
+      BookItemStatus.lowStock => ('Low Stock', kMerchantLowStock),
+      BookItemStatus.soldOut => ('Sold Out', kMerchantSoldOut),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .92),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        context.tr(label),
+        maxLines: 1,
+        style: TextStyle(
+          fontFamily: 'TT Fors',
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Empty state ──────────────────────────────────────────────────────────────
+class _EmptyItemsState extends StatelessWidget {
+  final bool hasFilter;
+  const _EmptyItemsState({required this.hasFilter});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: context.surf(const Color(0xFFF1EBFA)),
+            ),
+            alignment: Alignment.center,
+            child: MerchantIcon(
+              hasFilter ? MerchantIcons.search : MerchantIcons.utensils,
+              size: 36,
+              color: context.acc(kMerchantPurple),
+              duotone: true,
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            hasFilter ? context.tr('Nothing found') : context.tr('Menu is empty'),
+            style: TextStyle(
+              fontFamily: 'TT Fors',
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: context.txt(const Color(0xFF1A0A2E)),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            hasFilter
+                ? context.tr('Try searching with different keywords')
+                : context.tr('Add items to your menu from the Menu tab.'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'TT Fors',
+              fontSize: 13,
+              height: 1.5,
+              color: context.sub(const Color(0xFFAA90C0)),
+            ),
           ),
         ],
-      ],
-    );
-  }
-}
-
-// ─── Animated category chip ───────────────────────────────────────────────────
-class _AnimatedCategoryChip extends StatefulWidget {
-  final String label;
-  final String icon;
-  final String? imageUrl;
-  final bool isSelected;
-  final int index;
-  final AnimationController entrance;
-  final VoidCallback onTap;
-
-  const _AnimatedCategoryChip({
-    required this.label,
-    required this.icon,
-    required this.isSelected,
-    required this.index,
-    required this.entrance,
-    required this.onTap,
-    this.imageUrl,
-  });
-
-  @override
-  State<_AnimatedCategoryChip> createState() => _AnimatedCategoryChipState();
-}
-
-class _AnimatedCategoryChipState extends State<_AnimatedCategoryChip>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
+      ),
+    ),
   );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sel = widget.isSelected;
-
-    // Stagger entrance
-    final itemAnim = CurvedAnimation(
-      parent: widget.entrance,
-      curve: Interval(
-        (.15 + widget.index * .06).clamp(0.0, .80),
-        1.0,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-
-    return AnimatedBuilder(
-      animation: Listenable.merge([itemAnim, _press]),
-      builder: (_, _) => Opacity(
-        opacity: itemAnim.value,
-        child: Transform.translate(
-          offset: Offset(0, 12 * (1 - itemAnim.value)),
-          child: Transform.scale(
-            scale: 1.0 - .04 * _press.value,
-            child: GestureDetector(
-              onTapDown: (_) => _press.forward(),
-              onTapUp: (_) => _press.reverse(),
-              onTapCancel: () => _press.reverse(),
-              onTap: widget.onTap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                width: 72,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 6,
-                ),
-                decoration: BoxDecoration(
-                  gradient: sel
-                      ? const LinearGradient(
-                          colors: [Color(0xFF8B3FC8), Color(0xFF5F2D82)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        )
-                      : null,
-                  color: sel ? null : context.surf(const Color(0xFFF4F0FA)),
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: sel
-                      ? [
-                          BoxShadow(
-                            color: const Color(
-                              0xFF5F2D82,
-                            ).withValues(alpha: .35),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                            spreadRadius: -3,
-                          ),
-                        ]
-                      : [],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Avatar
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: sel
-                            ? Colors.white.withValues(alpha: .22)
-                            : context.surf(Colors.white),
-                        boxShadow: sel
-                            ? []
-                            : [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: .06),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child:
-                          widget.imageUrl != null &&
-                              widget.imageUrl!.trim().isNotEmpty
-                          ? MenuImageWidget(
-                              source: widget.imageUrl,
-                              fit: BoxFit.cover,
-                              placeholder: Center(
-                                child: Text(
-                                  widget.icon,
-                                  style: const TextStyle(fontSize: 20),
-                                ),
-                              ),
-                            )
-                          : Center(
-                              child: Text(
-                                widget.icon,
-                                style: const TextStyle(fontSize: 20),
-                              ),
-                            ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.label,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: 9.5,
-                        fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                        color: sel ? Colors.white : context.txt(const Color(0xFF4A3060)),
-                        height: 1.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Animated items grid ──────────────────────────────────────────────────────
-class _AnimatedItemGrid extends StatelessWidget {
-  final List items;
-  final AnimationController entrance;
-  final double hp;
-  final Function(dynamic) onItemTap;
-
-  const _AnimatedItemGrid({
-    required this.items,
-    required this.entrance,
-    required this.hp,
-    required this.onItemTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 600
-            ? 4
-            : constraints.maxWidth >= 360
-            ? 3
-            : 2;
-        return GridView.builder(
-          padding: EdgeInsets.fromLTRB(hp, 0, hp, 24),
-          itemCount: items.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 10,
-            childAspectRatio: merchantBookCardAspectRatio(constraints.maxWidth),
-          ),
-          itemBuilder: (context, i) {
-            final item = items[i];
-            final delay = (.25 + i * .05).clamp(0.0, .80);
-            final itemAnim = CurvedAnimation(
-              parent: entrance,
-              curve: Interval(delay, 1.0, curve: Curves.easeOutCubic),
-            );
-            return AnimatedBuilder(
-              animation: itemAnim,
-              builder: (_, child) => Opacity(
-                opacity: itemAnim.value,
-                child: Transform.translate(
-                  offset: Offset(0, 20 * (1 - itemAnim.value)),
-                  child: child,
-                ),
-              ),
-              child: _GridItemCard(item: item, onTap: () => onItemTap(item)),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-// ─── Grid item card ───────────────────────────────────────────────────────────
-class _GridItemCard extends StatefulWidget {
-  final dynamic item;
-  final VoidCallback onTap;
-  const _GridItemCard({required this.item, required this.onTap});
-
-  @override
-  State<_GridItemCard> createState() => _GridItemCardState();
-}
-
-class _GridItemCardState extends State<_GridItemCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-  );
-
-  @override
-  void dispose() {
-    _press.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return AnimatedBuilder(
-      animation: _press,
-      builder: (_, child) =>
-          Transform.scale(scale: 1.0 - .03 * _press.value, child: child),
-      child: GestureDetector(
-        onTapDown: (_) {
-          HapticFeedback.selectionClick();
-          _press.forward();
-        },
-        onTapUp: (_) => _press.reverse(),
-        onTapCancel: () => _press.reverse(),
-        onTap: widget.onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E1730) : Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isDark ? const Color(0xFF2E2540) : const Color(0xFFF0EBF6),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(
-                  0xFF5F2D82,
-                ).withValues(alpha: isDark ? .08 : .05),
-                blurRadius: 12,
-                offset: const Offset(0, 3),
-                spreadRadius: -3,
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Image
-              Expanded(
-                flex: 6,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(18),
-                  ),
-                  child:
-                      widget.item.imageUrl != null &&
-                          widget.item.imageUrl!.isNotEmpty
-                      ? MerchantFoodGridItem(
-                          name: widget.item.name,
-                          imagePath: widget.item.imageUrl,
-                          onTap: widget.onTap,
-                        )
-                      : Container(
-                          width: double.infinity,
-                          color: context.surf(const Color(0xFFEDD9FF)),
-                          child: const Center(
-                            child: Icon(
-                              Icons.restaurant_rounded,
-                              size: 32,
-                              color: Color(0xFF9B70CC),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-              // Info
-              Expanded(
-                flex: 4,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        widget.item.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'TT Fors',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF1A0A2E),
-                          height: 1.3,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF5F2D82).withValues(alpha: .08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '₱${widget.item.price.toStringAsFixed(2)}',
-                          style: TextStyle(
-                            fontFamily: 'TT Fors',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: context.acc(Color(0xFF5F2D82)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Empty items state ────────────────────────────────────────────────────────
-class _EmptyItemsState extends StatelessWidget {
-  final AnimationController pulse;
-  final bool isDark;
-  final bool hasFilter;
-
-  const _EmptyItemsState({
-    required this.pulse,
-    required this.isDark,
-    required this.hasFilter,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AnimatedBuilder(
-              animation: pulse,
-              builder: (_, _) => Transform.scale(
-                scale: 1.0 + .04 * pulse.value,
-                child: Container(
-                  width: 90,
-                  height: 90,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(
-                      0xFF5F2D82,
-                    ).withValues(alpha: .08 + .04 * pulse.value),
-                    border: Border.all(
-                      color: const Color(
-                        0xFF5F2D82,
-                      ).withValues(alpha: .12 + .06 * pulse.value),
-                      width: 8,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(
-                          0xFF5F2D82,
-                        ).withValues(alpha: .10 * pulse.value),
-                        blurRadius: 20,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    Icons.restaurant_menu_rounded,
-                    size: 38,
-                    color: context.acc(Color(0xFF6D3EA0)),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 22),
-            Text(
-              hasFilter ? 'Nothing here' : 'Menu is empty',
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: isDark ? Colors.white : const Color(0xFF1A0A2E),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              hasFilter
-                  ? 'No items in this category yet.'
-                  : 'Add items to your menu from the Menu tab.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: 13,
-                height: 1.5,
-                color: isDark
-                    ? const Color(0xFF9A85B8)
-                    : const Color(0xFFAA90C0),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

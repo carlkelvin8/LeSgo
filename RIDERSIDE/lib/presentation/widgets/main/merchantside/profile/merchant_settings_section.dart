@@ -4,149 +4,163 @@ import 'package:flutter/material.dart';
 
 import '../../../../../core/constants/routers/app_router.dart';
 import '../../../../../core/constants/routers/main/main_routes.dart';
-import '../../../../../core/utils/responsive_utils.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../provider/theme_provider.dart';
 import '../../../../../core/utils/app_localization.dart';
+import '../../../global/confirm_dialog.dart';
+import '../../../common/merchant_icons.dart';
+import 'ios/merchant_ios_widgets.dart';
 
+/// Asks to confirm, then signs the merchant out.
+void showMerchantLogoutDialog(BuildContext context, WidgetRef ref) {
+  showConfirmDialog(
+    context: context,
+    title: context.tr('Logout'),
+    message: context.tr('Are you sure you want to logout?'),
+    confirmLabel: context.tr('Logout'),
+    onConfirm: () async {
+      await ref.read(riderAuthProvider.notifier).logout(ref);
+    },
+  );
+}
+
+/// Settings & Support as an iOS-style grouped list with coloured icon tiles.
 class MerchantSettingsSection extends ConsumerWidget {
   const MerchantSettingsSection({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isStaff = ref.watch(riderAuthProvider).user?.isStaff == true;
+
+    Widget link(
+      MerchantIconData icon,
+      Color color,
+      String label,
+      String route, {
+      bool destructive = false,
+    }) => MerchantGroupRow(
+      icon: icon,
+      tileColor: color,
+      title: label,
+      showChevron: true,
+      destructive: destructive,
+      onTap: () => AppRouter.push(context, route),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          context.tr('Settings & Support'),
-          style: TextStyle(
-            fontFamily: 'TT Fors',
-            fontSize: ResponsiveUtils.fontSize(context, 15),
-            fontWeight: FontWeight.w700,
-          ),
+        MerchantSectionTitle(context.tr('Settings & Support')),
+        MerchantGroupCard(
+          children: [
+            const _DarkModeRow(),
+            const _LanguageRow(),
+            link(
+              MerchantIcons.headset,
+              const Color(0xFF22A559),
+              context.tr('Admin support chat'),
+              MainRoutes.riderCustomerServiceChat,
+            ),
+            link(
+              MerchantIcons.shield,
+              const Color(0xFFE5484D),
+              context.tr('Security & 2FA'),
+              MainRoutes.merchantSecurity,
+            ),
+            link(
+              MerchantIcons.helpCircle,
+              const Color(0xFF0EA5C6),
+              context.tr('FAQs'),
+              MainRoutes.merchantFaqs,
+            ),
+            link(
+              MerchantIcons.bell,
+              const Color(0xFFF59E0B),
+              context.tr('Notifications'),
+              MainRoutes.riderNotifications,
+            ),
+            link(
+              MerchantIcons.mapPin,
+              const Color(0xFF9B51E0),
+              context.tr('Branches & Pickup Points'),
+              MainRoutes.merchantBranches,
+            ),
+            if (!isStaff)
+              link(
+                MerchantIcons.users,
+                const Color(0xFF14B8A6),
+                context.tr('Staff Accounts'),
+                MainRoutes.merchantStaff,
+              ),
+            link(
+              MerchantIcons.printer,
+              const Color(0xFF8E8A94),
+              context.tr('Printer Settings'),
+              MainRoutes.merchantPrinterSettings,
+            ),
+            // Required by App Store Guideline 5.1.1(v): accounts created in-app
+            // must be deletable in-app.
+            link(
+              MerchantIcons.trash,
+              const Color(0xFFDC2626),
+              context.tr('Delete account'),
+              MainRoutes.merchantDeleteAccount,
+              destructive: true,
+            ),
+          ],
         ),
-        SizedBox(height: ResponsiveUtils.spacing(context, 12)),
-        const _DarkModeTile(),
-        const _LanguageTile(),
-        _SettingsTile(
-          icon: Icons.support_agent_outlined,
-          label: context.tr('Admin support chat'),
-          route: MainRoutes.riderCustomerServiceChat,
-        ),
-        _SettingsTile(
-          icon: Icons.security,
-          label: context.tr('Security & 2FA'),
-          route: MainRoutes.merchantSecurity,
-        ),
-        _SettingsTile(
-          icon: Icons.help_outline,
-          label: context.tr('FAQs'),
-          route: MainRoutes.merchantFaqs,
-        ),
-        _SettingsTile(
-          icon: Icons.notifications_outlined,
-          label: context.tr('Notifications'),
-          route: MainRoutes.riderNotifications,
-        ),
-        _SettingsTile(
-          icon: Icons.storefront_outlined,
-          label: context.tr('Branches & Pickup Points'),
-          route: MainRoutes.merchantBranches,
-        ),
-        if (ref.watch(riderAuthProvider).user?.isStaff != true)
-        _SettingsTile(
-          icon: Icons.group_outlined,
-          label: context.tr('Staff Accounts'),
-          route: MainRoutes.merchantStaff,
-        ),
-        _SettingsTile(
-          icon: Icons.print_outlined,
-          label: context.tr('Printer Settings'),
-          route: MainRoutes.merchantPrinterSettings,
-        ),
-        // Required by App Store Guideline 5.1.1(v): accounts created in-app
-        // must be deletable in-app.
-        _SettingsTile(
-          icon: Icons.delete_forever_outlined,
-          label: context.tr('Delete account'),
-          route: MainRoutes.merchantDeleteAccount,
-          isDestructive: true,
+        const SizedBox(height: 16),
+        MerchantGroupCard(
+          children: [
+            InkWell(
+              onTap: () => showMerchantLogoutDialog(context, ref),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const MerchantIcon(
+                        MerchantIcons.logout,
+                        size: 20,
+                        color: Color(0xFFDC2626),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        context.tr('Log Out'),
+                        style: const TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFDC2626),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String route;
-  final bool isDestructive;
-
-  const _SettingsTile({
-    required this.icon,
-    required this.label,
-    required this.route,
-    this.isDestructive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = isDestructive ? Colors.red.shade700 : const Color(0xFF5F2D82);
-
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: color, size: 22),
-      title: Text(
-        label,
-        style: TextStyle(
-          fontFamily: 'TT Fors',
-          fontSize: ResponsiveUtils.fontSize(context, 14),
-          fontWeight: FontWeight.w600,
-          color: isDestructive ? Colors.red.shade700 : context.txt(Colors.black87),
-        ),
-      ),
-      trailing: Icon(Icons.chevron_right, color: context.sub(Colors.grey.shade400)),
-      onTap: () => AppRouter.push(context, route),
-    );
-  }
-}
-
 /// Dark mode switch for the merchant app (same setting the rider app uses).
-class _DarkModeTile extends ConsumerWidget {
-  const _DarkModeTile();
+class _DarkModeRow extends ConsumerWidget {
+  const _DarkModeRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
-
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-        color: context.acc(const Color(0xFF5F2D82)),
-        size: 22,
-      ),
-      title: Text(
-        context.tr('Dark mode'),
-        style: TextStyle(
-          fontFamily: 'TT Fors',
-          fontSize: ResponsiveUtils.fontSize(context, 14),
-          fontWeight: FontWeight.w600,
-          color: context.txt(Colors.black87),
-        ),
-      ),
-      subtitle: Text(
-        context.tr(isDark ? 'On' : 'Off'),
-        style: TextStyle(
-          fontFamily: 'TT Fors',
-          fontSize: ResponsiveUtils.fontSize(context, 12),
-          color: context.sub(Colors.grey.shade600),
-        ),
-      ),
+    return MerchantGroupRow(
+      icon: MerchantIcons.moon,
+      tileColor: const Color(0xFF5B5BD6),
+      title: context.tr('Dark mode'),
       trailing: Switch.adaptive(
         value: isDark,
-        activeTrackColor: const Color(0xFF8050AD),
+        activeTrackColor: const Color(0xFF34C759),
         onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
       ),
       onTap: () => ref.read(themeModeProvider.notifier).toggle(),
@@ -155,38 +169,19 @@ class _DarkModeTile extends ConsumerWidget {
 }
 
 /// English / Filipino switch for the merchant app.
-class _LanguageTile extends ConsumerWidget {
-  const _LanguageTile();
+class _LanguageRow extends ConsumerWidget {
+  const _LanguageRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lang = ref.watch(appLanguageProvider);
 
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        Icons.translate_rounded,
-        color: context.acc(const Color(0xFF5F2D82)),
-        size: 22,
-      ),
-      title: Text(
-        context.tr('Language'),
-        style: TextStyle(
-          fontFamily: 'TT Fors',
-          fontSize: ResponsiveUtils.fontSize(context, 14),
-          fontWeight: FontWeight.w600,
-          color: context.txt(Colors.black87),
-        ),
-      ),
-      subtitle: Text(
-        lang == AppLanguage.filipino ? 'Filipino' : 'English',
-        style: TextStyle(
-          fontFamily: 'TT Fors',
-          fontSize: ResponsiveUtils.fontSize(context, 12),
-          color: context.sub(Colors.grey.shade600),
-        ),
-      ),
-      trailing: Icon(Icons.chevron_right, color: context.sub(Colors.grey.shade400)),
+    return MerchantGroupRow(
+      icon: MerchantIcons.globe,
+      tileColor: const Color(0xFF2F7CF6),
+      title: context.tr('Language'),
+      value: lang == AppLanguage.filipino ? 'Filipino' : 'English',
+      showChevron: true,
       onTap: () => showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -204,11 +199,16 @@ class _LanguageTile extends ConsumerWidget {
                     style: const TextStyle(fontFamily: 'TT Fors'),
                   ),
                   trailing: option.$1 == lang
-                      ? Icon(Icons.check_rounded,
-                          color: sheetContext.acc(const Color(0xFF5F2D82)))
+                      ? MerchantIcon(
+                          MerchantIcons.check,
+                          size: 22,
+                          color: sheetContext.acc(kMerchantProfilePurple),
+                        )
                       : null,
                   onTap: () {
-                    ref.read(appLanguageProvider.notifier).setLanguage(option.$1);
+                    ref
+                        .read(appLanguageProvider.notifier)
+                        .setLanguage(option.$1);
                     Navigator.pop(sheetContext);
                   },
                 ),

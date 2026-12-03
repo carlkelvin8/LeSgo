@@ -23,10 +23,10 @@ import 'views/merchant_menu_view.dart';
 import 'views/merchant_orders_view.dart';
 import 'views/merchant_profile_view.dart';
 import 'merchant_menu_add_item_screen.dart';
-import 'merchant_menu_add_category_screen.dart';
+import '../../../widgets/main/merchantside/profile/merchant_settings_section.dart';
+
 import '../cart_screen.dart';
 import '../../../../core/utils/dark_aware_colors.dart';
-import '../../../../core/utils/app_localization.dart';
 
 class MerchantMainScreen extends ConsumerStatefulWidget {
   const MerchantMainScreen({super.key});
@@ -102,18 +102,6 @@ class _MerchantMainScreenState extends ConsumerState<MerchantMainScreen>
     }
   }
 
-  void _showLogoutDialog(BuildContext context, WidgetRef ref) {
-    showConfirmDialog(
-      context: context,
-      title: context.tr('Logout'),
-      message: context.tr('Are you sure you want to logout?'),
-      confirmLabel: context.tr('Logout'),
-      onConfirm: () async {
-        await ref.read(riderAuthProvider.notifier).logout(ref);
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen<RiderAuthState>(riderAuthProvider, (previous, next) {
@@ -155,7 +143,7 @@ class _MerchantMainScreenState extends ConsumerState<MerchantMainScreen>
                   HomeHeader(
                     action: currentNav == MerchantNavType.profile
                         ? GestureDetector(
-                            onTap: () => _showLogoutDialog(context, ref),
+                            onTap: () => showMerchantLogoutDialog(context, ref),
                             child: const Icon(
                               Icons.exit_to_app_rounded,
                               color: Color(0xFFE53935),
@@ -181,17 +169,8 @@ class _MerchantMainScreenState extends ConsumerState<MerchantMainScreen>
               ),
             ),
       floatingActionButton: showMenuFab
-          ? MerchantMenuExpandableFab(
-              onAddCategory: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const MerchantMenuAddCategoryScreen(),
-                  ),
-                );
-                refreshMerchantScreen(ref, MerchantNavType.menu, silent: false);
-              },
-              onAddMenu: () async {
+          ? MerchantMenuAddFab(
+              onPressed: () async {
                 await Navigator.push(
                   context,
                   MaterialPageRoute(

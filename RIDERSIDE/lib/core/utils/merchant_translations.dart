@@ -2,6 +2,19 @@
 /// (see `context.tr`), so English screens stay unchanged and any string that is
 /// not listed here simply shows in English.
 const Map<String, String> merchantFilipinoLiterals = {
+  'Add Item': 'Magdagdag ng item',
+  'In Stock': 'May stock',
+  'Low Stock': 'Paubos na',
+  'Sold Out': 'Ubos na',
+  'Filter by stock': 'I-filter ayon sa stock',
+  'Manage your food items': 'Pamahalaan ang mga pagkain mo',
+  'Your store menu': 'Menu ng tindahan mo',
+  'Nothing found': 'Walang nakita',
+  'Menu is empty': 'Walang laman ang menu',
+  'Try searching with different keywords': 'Subukan ang ibang salita',
+  'No items match this filter.': 'Walang item na tugma sa filter na ito.',
+  'Tap Add Item to add your first menu item.':
+      'I-tap ang Add Item para idagdag ang unang menu item mo.',
   'Annual renewal due': 'Due na ang taunang renewal',
   'Your annual renewal is due on': 'Ang taunang renewal mo ay due sa',
   'Please prepare the payment so your shop stays open.':
@@ -364,4 +377,30 @@ const Map<String, String> merchantFilipinoLiterals = {
       'Dito lalabas ang aktibidad ng wallet mo.',
   'Your withdrawal requests will appear here':
       'Dito lalabas ang mga request mo sa withdrawal',
+  'Cancel Rate': 'Rate ng Kanselasyon',
+  'Download CSV or PDF': 'I-download ang CSV o PDF',
+  'Log Out': 'Mag-log out',
+  'Not set': 'Wala pa',
+  'Prep Time': 'Oras ng Paghahanda',
+  'Referral Code': 'Referral Code',
+  'Store Status': 'Katayuan ng Tindahan',
+  'This Week': 'Ngayong Linggo',
+  'Total Orders': 'Kabuuang Order',
+  'Total Sales': 'Kabuuang Benta',
+  'reviews': 'review',
+  'Sales over time': 'Benta sa paglipas ng panahon',
+  'total sales': 'kabuuang benta',
+  'avg': 'avg',
+  'day': 'araw',
+  'hour': 'oras',
+  'Best day': 'Pinakamagandang araw',
+  'Peak sales': 'Pinakamataas na benta',
+  'Most ordered items': 'Mga pinakamaraming na-order',
+  'sold': 'nabenta',
+  'Today': 'Ngayon',
+  'This Month': 'Ngayong Buwan',
+  'All Time': 'Lahat ng Panahon',
+  'items': 'item',
+  'Add items to your menu from the Menu tab.':
+      'Magdagdag ng items sa menu mo mula sa Menu tab.',
 };
