@@ -4,62 +4,67 @@ import '../../../../../../core/services/api_service.dart';
 import '../../../../../../core/utils/responsive_utils.dart';
 import '../../../../provider/main/merchantside/merchant_profile_provider.dart';
 import '../../../../provider/auth/rider_auth_provider.dart';
+import '../../../../screens/main/merchantside/merchant_edit_information_screen.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../../core/utils/app_localization.dart';
+import '../../../common/merchant_icons.dart';
+import 'ios/merchant_ios_widgets.dart';
 
+/// Store controls and details as one grouped card: open/closed switch, prep
+/// time, opening hours and referral code.
 class MerchantProfileInfoSection extends ConsumerWidget {
   const MerchantProfileInfoSection({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(merchantProfileProvider);
-    final authState = ref.watch(riderAuthProvider);
+    final isStaff = ref.watch(riderAuthProvider).user?.isStaff == true;
     final referralAsync = ref.watch(merchantReferralCodeProvider);
 
     return profileAsync.when(
-      loading: () => const SizedBox(height: 100),
-      error: (_, __) => const SizedBox(height: 100),
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
       data: (profile) {
-        if (profile == null) return const SizedBox(height: 100);
-
-        final referralLabel = referralAsync.when(
-          loading: () => 'Loading...',
-          error: (_, __) => 'Not set',
-          data: (code) => code.isNotEmpty ? code : 'Not set',
-        );
-
-        // Fall back to user's registration data if partner profile fields are empty
-        final contact = (profile.supportPhone != null && profile.supportPhone!.isNotEmpty)
-            ? profile.supportPhone!
-            : (authState.user?.phone ?? 'Not set');
-        final email = (profile.supportEmail != null && profile.supportEmail!.isNotEmpty)
-            ? profile.supportEmail!
-            : (authState.user?.email ?? 'Not set');
+        if (profile == null) return const SizedBox.shrink();
 
         final prepTime = profile.estimatedDeliveryMinutes;
         final hours = profile.openingHours;
+        final referral = referralAsync.when(
+          loading: () => '…',
+          error: (_, _) => context.tr('Not set'),
+          data: (code) => code.isNotEmpty ? code : context.tr('Not set'),
+        );
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        return MerchantGroupCard(
           children: [
-            _info(context, 'Restaurant:', profile.name),
-            _info(context, 'Contact:', contact),
-            _info(context, 'Email:', email),
+            if (!isStaff)
+              _StoreStatusRow(initialIsOpen: profile.isOpen ?? false),
             if (prepTime != null && prepTime > 0)
-              _info(
-                context,
-                'Prep Time:',
-                '~$prepTime min',
-                valueColor: const Color(0xFF5F2D82),
+              MerchantGroupRow(
+                icon: MerchantIcons.clock,
+                tileColor: const Color(0xFFF59E0B),
+                title: context.tr('Prep Time'),
+                value: '~$prepTime min',
+                showChevron: !isStaff,
+                onTap: isStaff
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const MerchantEditInformationScreen(),
+                        ),
+                      ),
               ),
-            if (ref.watch(riderAuthProvider).user?.isStaff != true)
-              _MerchantStoreStatusToggle(initialIsOpen: profile.isOpen ?? false),
             if (hours != null && hours.isNotEmpty)
-              _OperatingHoursSummary(hours: hours),
-            _info(
-              context,
-              'Referral Code:',
-              referralLabel,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                child: _OperatingHoursSummary(hours: hours),
+              ),
+            MerchantGroupRow(
+              icon: MerchantIcons.gift,
+              tileColor: const Color(0xFFC320D6),
+              title: context.tr('Referral Code'),
+              value: referral,
               valueColor: const Color(0xFFC320D6),
             ),
           ],
@@ -67,55 +72,19 @@ class MerchantProfileInfoSection extends ConsumerWidget {
       },
     );
   }
-
-  Widget _info(
-    BuildContext context,
-    String label,
-    String value, {
-    Color? valueColor,
-  }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: ResponsiveUtils.spacing(context, 8)),
-      child: RichText(
-        text: TextSpan(
-          style: TextStyle(
-            fontFamily: 'TT Fors',
-            fontSize: ResponsiveUtils.fontSize(context, 14),
-          ),
-          children: [
-            TextSpan(
-              text: '$label ',
-              style: TextStyle(
-                color: context.sub(Colors.grey.shade600),
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                color: valueColor ?? context.txt(Colors.black87),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-class _MerchantStoreStatusToggle extends ConsumerStatefulWidget {
-  const _MerchantStoreStatusToggle({required this.initialIsOpen});
+/// Open/Closed switch row. Optimistic: flips at once, rolls back on failure.
+class _StoreStatusRow extends ConsumerStatefulWidget {
+  const _StoreStatusRow({required this.initialIsOpen});
 
   final bool initialIsOpen;
 
   @override
-  ConsumerState<_MerchantStoreStatusToggle> createState() =>
-      _MerchantStoreStatusToggleState();
+  ConsumerState<_StoreStatusRow> createState() => _StoreStatusRowState();
 }
 
-class _MerchantStoreStatusToggleState
-    extends ConsumerState<_MerchantStoreStatusToggle> {
+class _StoreStatusRowState extends ConsumerState<_StoreStatusRow> {
   late bool _isOpen;
   bool _isUpdating = false;
 
@@ -126,7 +95,7 @@ class _MerchantStoreStatusToggleState
   }
 
   @override
-  void didUpdateWidget(covariant _MerchantStoreStatusToggle oldWidget) {
+  void didUpdateWidget(covariant _StoreStatusRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_isUpdating && oldWidget.initialIsOpen != widget.initialIsOpen) {
       _isOpen = widget.initialIsOpen;
@@ -189,42 +158,16 @@ class _MerchantStoreStatusToggleState
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: ResponsiveUtils.spacing(context, 8)),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          RichText(
-            text: TextSpan(
-              style: TextStyle(
-                fontFamily: 'TT Fors',
-                fontSize: ResponsiveUtils.fontSize(context, 14),
-              ),
-              children: [
-                TextSpan(
-                  text: 'Store Status: ',
-                  style: TextStyle(
-                    color: context.sub(Colors.grey.shade600),
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-                TextSpan(
-                  text: _isOpen ? 'OPEN' : 'CLOSED',
-                  style: TextStyle(
-                    color: _isOpen ? Colors.green : Colors.red,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Switch(
-            value: _isOpen,
-            onChanged: _isUpdating ? null : _onChanged,
-            activeTrackColor: Colors.green.shade300,
-            activeThumbColor: Colors.green,
-          ),
-        ],
+    return MerchantGroupRow(
+      icon: MerchantIcons.store,
+      tileColor: const Color(0xFF22A559),
+      title: context.tr('Store Status'),
+      value: context.tr(_isOpen ? 'Open' : 'Closed'),
+      valueColor: _isOpen ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
+      trailing: Switch.adaptive(
+        value: _isOpen,
+        onChanged: _isUpdating ? null : _onChanged,
+        activeTrackColor: const Color(0xFF34C759),
       ),
     );
   }

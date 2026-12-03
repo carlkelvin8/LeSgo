@@ -3,6 +3,7 @@ import '../../../../../core/utils/merchant_item_inventory_utils.dart';
 import '../../../../../core/utils/responsive_utils.dart';
 import '../../../../../data/data_source/dto/merchant/menu_item_dto.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
+import '../../../common/merchant_icons.dart';
 
 class MerchantMenuStockControls extends StatelessWidget {
   final MenuItemDto item;
@@ -26,7 +27,7 @@ class MerchantMenuStockControls extends StatelessWidget {
       children: [
         _button(
           context,
-          icon: Icons.remove,
+          icon: MerchantIcons.minus,
           onTap: currentStock > 0
               ? () => onStockChanged(currentStock - 1)
               : null,
@@ -47,7 +48,7 @@ class MerchantMenuStockControls extends StatelessWidget {
         ),
         _button(
           context,
-          icon: Icons.add,
+          icon: MerchantIcons.plus,
           onTap: () => onStockChanged(currentStock + 1),
         ),
       ],
@@ -56,7 +57,7 @@ class MerchantMenuStockControls extends StatelessWidget {
 
   Widget _button(
     BuildContext context, {
-    required IconData icon,
+    required MerchantIconData icon,
     required VoidCallback? onTap,
   }) {
     return InkWell(
@@ -74,12 +75,14 @@ class MerchantMenuStockControls extends StatelessWidget {
                 : const Color(0xFFE8D9F5)),
           ),
         ),
-        child: Icon(
+        child: Center(
+          child: MerchantIcon(
           icon,
           size: ResponsiveUtils.fontSize(context, 16),
           color: onTap == null
               ? context.sub(Colors.grey.shade500)
               : context.acc(const Color(0xFF5F2D82)),
+        ),
         ),
       ),
     );
