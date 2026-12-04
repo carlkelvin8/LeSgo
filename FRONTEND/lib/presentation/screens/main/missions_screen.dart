@@ -24,6 +24,14 @@ class MissionsScreen extends ConsumerWidget {
         backgroundColor: background,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
+        // The same back arrow as the rest of the app, on every platform.
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : null,
         title: Text(
           'Missions',
           style: Theme.of(

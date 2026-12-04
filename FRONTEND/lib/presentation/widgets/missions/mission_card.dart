@@ -144,9 +144,10 @@ class _MissionCardState extends ConsumerState<MissionCard> {
                       borderRadius: BorderRadius.circular(10),
                       color: accent,
                       backgroundColor: accent.withValues(alpha: .11),
-                      semanticsLabel: 'Mission progress',
-                      semanticsValue:
-                          '${mission.currentProgress} of ${mission.goalTarget}',
+                      // A progress bar's semantics value must be a number, so
+                      // the "x of y" wording belongs in the label.
+                      semanticsLabel:
+                          'Mission progress, ${mission.currentProgress} of ${mission.goalTarget}',
                     ),
                   ),
                   const SizedBox(width: 10),
