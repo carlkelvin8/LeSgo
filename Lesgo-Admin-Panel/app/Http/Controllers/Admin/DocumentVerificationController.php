@@ -26,11 +26,14 @@ class DocumentVerificationController extends Controller
             $query->where('document_type', $request->document_type);
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
-        $verifications = $query->latest('submitted_at')->paginate(20)->withQueryString();
+        $request->status === 'unresolved' ? $query->oldest('submitted_at') : $query->latest('submitted_at');
+        $verifications = $query->paginate(20)->withQueryString();
 
         return view('admin.document-verifications.index', compact('verifications'));
     }

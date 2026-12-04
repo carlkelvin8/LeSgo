@@ -46,6 +46,65 @@ class User extends Authenticatable
         ];
     }
 
+    /** Which account roles each tab of the Users page lists. */
+    public const TAB_ROLES = [
+        'customers' => ['customer'],
+        'merchants' => ['partner_admin', 'partner', 'merchant', 'partner_staff'],
+        'drivers' => ['driver'],
+        'admins' => ['admin'],
+    ];
+
+    public const ROLE_LABELS = [
+        'customer' => 'Customer',
+        'driver' => 'Driver',
+        'partner_admin' => 'Merchant',
+        'partner' => 'Merchant',
+        'merchant' => 'Merchant',
+        'partner_staff' => 'Merchant staff',
+        'admin' => 'Admin',
+    ];
+
+    public static function tabForRole(?string $role): string
+    {
+        foreach (self::TAB_ROLES as $tab => $roles) {
+            if (in_array($role, $roles, true)) {
+                return $tab;
+            }
+        }
+
+        return 'all';
+    }
+
+    /** The Users page URL listing accounts of this role; customers are the default tab. */
+    public static function indexUrlForRole(?string $role): string
+    {
+        $tab = self::tabForRole($role);
+
+        return route('admin.users.index', $tab === 'customers' ? [] : ['tab' => $tab]);
+    }
+
+    /** @return array<string, int> number of accounts per tab for the given query */
+    public static function countsByTab($query): array
+    {
+        $byRole = $query->toBase()->selectRaw('role, COUNT(*) as total')->groupBy('role')->pluck('total', 'role');
+        $counts = ['all' => (int) $byRole->sum()];
+        foreach (self::TAB_ROLES as $tab => $roles) {
+            $counts[$tab] = (int) $byRole->only($roles)->sum();
+        }
+
+        return $counts;
+    }
+
+    public function roleLabel(): string
+    {
+        return self::ROLE_LABELS[$this->role] ?? ucfirst(str_replace('_', ' ', (string) $this->role));
+    }
+
+    public function staffMemberships()
+    {
+        return $this->hasMany(PartnerStaff::class);
+    }
+
     public function driverProfile()
     {
         return $this->hasOne(DriverProfile::class);

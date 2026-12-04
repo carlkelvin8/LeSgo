@@ -33,6 +33,24 @@ class Order extends Model
 
     private const CASH_METHODS = ['cash', 'cod'];
 
+    public const FINAL_STATUSES = ['completed', 'delivered', 'cancelled'];
+
+    private const WAITING_FOR_RIDER_STATUSES = ['pending', 'searching_driver', 'ready_for_pickup'];
+
+    /** Bookings not finished yet. Ones scheduled for later are not due, so they do not count. */
+    public function scopeUnresolved($query)
+    {
+        return $query->whereNotIn('status', self::FINAL_STATUSES)
+            ->where(fn ($q) => $q->where('status', '!=', 'scheduled')
+                ->orWhereRaw('COALESCE(scheduled_delivery_time, scheduled_at) IS NULL')
+                ->orWhereRaw('COALESCE(scheduled_delivery_time, scheduled_at) <= ?', [now()->toDateTimeString()]));
+    }
+
+    public function scopeWaitingForRider($query)
+    {
+        return $query->whereNull('driver_id')->whereIn('status', self::WAITING_FOR_RIDER_STATUSES);
+    }
+
     public function statusLabel(): string
     {
         return self::STATUS_LABELS[$this->status]

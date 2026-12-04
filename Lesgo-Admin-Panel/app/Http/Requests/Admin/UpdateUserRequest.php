@@ -22,7 +22,8 @@ class UpdateUserRequest extends FormRequest
             'name' => 'required|string|max:255',
             'email' => ['required','email', Rule::unique('users','email')->whereNull('deleted_at')->ignore($this->route('user')->id)],
             'phone_number' => 'nullable|string|max:20',
-            'role' => 'required|in:customer,driver,partner,admin',
+            // An account may always keep the role it already has.
+            'role' => ['required', Rule::in(array_filter(['customer', 'driver', 'partner', 'partner_admin', 'admin', $this->route('user')?->role]))],
             'admin_role' => ['nullable', 'required_if:role,admin', Rule::in(['super_admin', 'operations', 'finance', 'support'])],
             'admin_permissions' => ['nullable', 'array'],
             'admin_permissions.*' => ['string', 'max:100'],

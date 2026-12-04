@@ -10,7 +10,7 @@
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search by ID, customer, partner..." value="{{ request('search') }}" />
-        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All statuses'] + \App\Models\Order::STATUS_LABELS" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All statuses', 'unresolved' => 'All unresolved'] + \App\Models\Order::STATUS_LABELS" />
         <x-filter-input name="payment_status" label="Payment" type="select" :options="['' => 'All payments'] + \App\Models\Order::PAYMENT_STATUS_LABELS" />
         <x-filter-input name="date_from" label="From" type="date" />
         <x-filter-input name="date_to" label="To" type="date" />

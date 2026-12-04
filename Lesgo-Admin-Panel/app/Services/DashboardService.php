@@ -58,13 +58,13 @@ class DashboardService
             'total_orders' => Order::count(),
             'total_partners' => Partner::count(),
             'total_drivers' => DriverProfile::count(),
-            'open_tickets' => SupportTicket::whereIn('status', ['open', 'in_progress', 'waiting_internal'])->count(),
+            'open_tickets' => SupportTicket::unresolved()->count(),
             'total_revenue' => Payment::where('status', 'paid')->sum('amount'),
             'pending_orders' => Order::where('status', 'pending')->count(),
             'completed_orders' => Order::where('status', 'completed')->count(),
             'active_users' => User::where('is_active', true)->count(),
             'active_partners' => Partner::where('is_open', true)->count(),
-            'pending_verifications' => DocumentVerification::whereIn('status', ['pending', 'under_review'])->count(),
+            'pending_verifications' => DocumentVerification::unresolved()->count(),
             'pending_reviews' => RatingReview::whereIn('status', ['pending', 'flagged'])->count(),
             'open_security_events' => SecurityEvent::where('is_resolved', false)->count(),
         ];
@@ -92,7 +92,6 @@ class DashboardService
     public function getOrderStatusDistribution()
     {
         return $this->safeRemember('dashboard:order_status_dist', 300, fn () => Order::select('status', DB::raw('count(*) as total'))
-            ->whereIn('status', ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'])
             ->groupBy('status')->get());
     }
 

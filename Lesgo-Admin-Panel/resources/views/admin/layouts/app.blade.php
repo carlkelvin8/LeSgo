@@ -66,8 +66,14 @@
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('users.view'))
-                <a href="{{ route('admin.users.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
+                @php
+                    $merchantTab = request()->routeIs('admin.users.*') && (request('tab') === 'merchants' || (isset($user) && request()->routeIs('admin.users.show', 'admin.users.edit') && \App\Models\User::tabForRole($user->role) === 'merchants'));
+                @endphp
+                <a href="{{ route('admin.users.index', ['tab' => 'customers']) }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.users.*') && ! $merchantTab ? 'active' : '' }}">
                     <i class="fas fa-users w-5"></i> Users
+                </a>
+                <a href="{{ route('admin.users.index', ['tab' => 'merchants']) }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ $merchantTab ? 'active' : '' }}">
+                    <i class="fas fa-user-tie w-5"></i> Merchants
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('drivers.manage'))
@@ -88,6 +94,7 @@
                 @if(auth()->user()->hasAdminPermission('orders.view'))
                 <a href="{{ route('admin.orders.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.orders.*') ? 'active' : '' }}">
                     <i class="fas fa-shopping-cart w-5"></i> Orders
+                    <x-admin.pending-badge key="bookings" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('services.manage'))
@@ -130,6 +137,7 @@
                 @if(auth()->user()->hasAdminPermission('verifications.manage'))
                 <a href="{{ route('admin.document-verifications.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.document-verifications.*') ? 'active' : '' }}">
                     <i class="fas fa-id-card w-5"></i> Verifications
+                    <x-admin.pending-badge key="verifications" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('notifications.manage'))
@@ -144,6 +152,7 @@
                 @if(auth()->user()->hasAdminPermission('tickets.manage'))
                 <a href="{{ route('admin.tickets.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.tickets.*') ? 'active' : '' }}">
                     <i class="fas fa-ticket-alt w-5"></i> Support Tickets
+                    <x-admin.pending-badge key="tickets" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('faq.manage'))
@@ -208,10 +217,10 @@
         <!-- Main Content -->
         <main class="flex-1 ml-0 md:ml-64 min-w-0">
             <!-- Top Bar -->
-            <header class="admin-topbar border-b px-4 sm:px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+            <header class="admin-topbar border-b px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
                 <div class="flex min-w-0 items-center gap-3">
                     <button id="admin-menu-toggle" type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-purple-100 bg-white text-purple-700 md:hidden" aria-controls="admin-sidebar" aria-expanded="false" aria-label="Open navigation"><i class="fas fa-bars"></i></button>
-                    <div>
+                    <div class="min-w-0">
                         @if(isset($breadcrumbs))
                         <nav class="flex items-center gap-1 text-xs text-gray-400 mb-1">
                             @foreach($breadcrumbs as $i => $crumb)
@@ -323,6 +332,8 @@
                     <button @click="show = false" class="absolute top-3 right-3"><i class="fas fa-times"></i></button>
                 </div>
             @endif
+
+            <x-admin.pending-reminder :summary="$pendingWork" :show-popup="$showPendingPopup" />
 
             <!-- Page Content -->
             <div class="p-4 sm:p-6">

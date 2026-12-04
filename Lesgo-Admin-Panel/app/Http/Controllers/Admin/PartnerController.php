@@ -34,7 +34,14 @@ class PartnerController extends Controller
             $query->where('is_open', $request->is_open === '1');
         }
 
-        $partners = $query->latest()->paginate(20)->withQueryString();
+        match ($request->string('sort')->toString()) {
+            'oldest' => $query->orderBy('created_at')->orderBy('id'),
+            'name_asc' => $query->orderByRaw('LOWER(name) ASC')->orderBy('id'),
+            'name_desc' => $query->orderByRaw('LOWER(name) DESC')->orderByDesc('id'),
+            default => $query->orderByDesc('created_at')->orderByDesc('id'),
+        };
+
+        $partners = $query->paginate(20)->withQueryString();
 
         return view('admin.partners.index', compact('partners'));
     }
@@ -54,7 +61,7 @@ class PartnerController extends Controller
 
     public function create()
     {
-        $users = User::where('role', 'partner')->whereDoesntHave('partner')->get();
+        $users = User::whereIn('role', ['partner_admin', 'partner', 'merchant'])->whereDoesntHave('partner')->orderBy('name')->get();
         return view('admin.partners.create', compact('users'));
     }
 

@@ -67,7 +67,7 @@
             @endif
             <h3 class="text-xl font-bold text-gray-800">{{ $user->name }}</h3>
             <p class="text-gray-500">{{ $user->email }}</p>
-            <x-status-badge :status="$user->role" />
+            <x-status-badge :status="$user->role" :label="$user->roleLabel()" />
         </div>
         <div class="mt-6 space-y-3 text-sm">
             <div class="flex justify-between border-b pb-2">
@@ -90,7 +90,7 @@
             @endif
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Role</span>
-                <span class="text-gray-800">{{ ucfirst($user->role) }} @if($user->isAdmin()) ({{ $user->adminRoleLabel() }}) @endif</span>
+                <span class="text-gray-800">{{ $user->roleLabel() }} @if($user->isAdmin()) ({{ $user->adminRoleLabel() }}) @endif</span>
             </div>
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Status</span>
