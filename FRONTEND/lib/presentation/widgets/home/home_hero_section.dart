@@ -116,12 +116,7 @@ class _HomeHeroSectionState extends ConsumerState<HomeHeroSection> {
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final compact = constraints.maxWidth < 330;
-              final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-              final height =
-                  (constraints.maxWidth * .58).clamp(210.0, 284.0) +
-                  (textScale - 1).clamp(0.0, 2.0) * 132 +
-                  (compact ? 14 : 0);
+              final height = HeroBanner.heightFor(context, constraints.maxWidth);
               return SizedBox(
                 height: height,
                 child: Listener(
