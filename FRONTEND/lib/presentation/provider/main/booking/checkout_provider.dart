@@ -807,6 +807,18 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
         state = state.copyWith(isLoading: false);
         return false;
       }
+      if (!await ensurePaymentMethodAllowed(
+        ref,
+        paymentMethod: state.selectedPaymentMethod ?? 'cash',
+        context: context,
+      )) {
+        state = state.copyWith(isLoading: false);
+        return false;
+      }
+      if (!context.mounted) {
+        state = state.copyWith(isLoading: false);
+        return false;
+      }
 
       final serviceArea = await ServiceAreaChecker.checkCoordinates(
         latitude: state.dropoffLat,
@@ -1017,7 +1029,7 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
             error: serverMsg.isNotEmpty
                 ? serverMsg
                 : 'Unable to verify your LesPay balance. '
-                      'Please try again or use Cash on Delivery.',
+                      'Please try again.',
           );
           return false;
         } catch (_) {
@@ -1025,7 +1037,7 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
             isLoading: false,
             error:
                 'Unable to verify your LesPay balance. '
-                'Please try again or use Cash on Delivery.',
+                'Please try again.',
           );
           return false;
         }

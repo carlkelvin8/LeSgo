@@ -955,6 +955,15 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
             },
           );
 
+          if (!await ensurePaymentMethodAllowed(
+            _ref,
+            paymentMethod: state.paymentMethod,
+            context: context,
+          )) {
+            return;
+          }
+          if (!context.mounted) return;
+
           // Client-side wallet pre-check only when we have a real quote; if
           // the estimate is unavailable the server decides on createOrder.
           double? estimatedFare;

@@ -1,3 +1,4 @@
+import 'package:lesgo/presentation/provider/main/documents/cod_eligibility_provider.dart';
 import 'package:lesgo/presentation/widgets/booking/common/order_design.dart';
 import 'package:lesgo/core/utils/money.dart';
 import '../../../../provider/main/booking/lesbuy/store_detail_provider.dart';
@@ -80,10 +81,12 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
     if (_submitting) return;
     if (isDigitalPaymentMethod(_paymentMethod)) {
       // Order value is unknown for manual orders, so nothing can be invoiced.
-      setState(() => _paymentMethod = 'cash');
+      final cashLocked = ref.read(codEligibilityProvider).eligibility.isLocked;
+      setState(() => _paymentMethod = cashLocked ? 'wallet' : 'cash');
       SnackBarUtils.showError(
         context,
-        'Online payment is not available while the order value is still to be confirmed. Switched to Cash on Delivery.',
+        'Online payment is not available while the order value is still to be confirmed. '
+        'Switched to ${cashLocked ? 'LesPay' : 'Cash on Delivery'}.',
       );
       return;
     }
@@ -93,6 +96,15 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
     setState(() => _submitting = true);
 
     try {
+      if (!context.mounted) return;
+      if (!await ensurePaymentMethodAllowed(
+        ref,
+        paymentMethod: _paymentMethod,
+        context: context,
+      )) {
+        return;
+      }
+
       final orderDataSource = getIt<OrderRemoteDataSource>();
       final profileState = ref.read(profileProvider);
       final user = profileState.user;

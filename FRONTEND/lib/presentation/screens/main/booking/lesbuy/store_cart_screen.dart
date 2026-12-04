@@ -1,3 +1,4 @@
+import 'package:lesgo/presentation/provider/main/documents/cod_eligibility_provider.dart';
 import 'package:lesgo/presentation/widgets/booking/common/order_design.dart';
 import 'package:lesgo/core/utils/money.dart';
 import 'package:lesgo/core/utils/voucher_service_utils.dart';
@@ -548,11 +549,18 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                       }
                       if (isStoreCartEmpty &&
                           isDigitalPaymentMethod(_paymentMethod)) {
-                        setState(() => _paymentMethod = 'cash');
+                        final cashLocked = ref
+                            .read(codEligibilityProvider)
+                            .eligibility
+                            .isLocked;
+                        setState(
+                          () => _paymentMethod = cashLocked ? 'wallet' : 'cash',
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
+                          SnackBar(
                             content: Text(
-                              'Online payment is not available while the order value is still to be confirmed. Switched to Cash on Delivery.',
+                              'Online payment is not available while the order value is still to be confirmed. '
+                              'Switched to ${cashLocked ? 'LesPay' : 'Cash on Delivery'}.',
                             ),
                           ),
                         );
@@ -602,6 +610,16 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                       // Create LesBuy order using API
                       setState(() => _submitting = true);
                       try {
+                        if (!context.mounted) return;
+                        if (!await ensurePaymentMethodAllowed(
+                          ref,
+                          paymentMethod: _paymentMethod,
+                          context: context,
+                        )) {
+                          return;
+                        }
+                        if (!context.mounted) return;
+
                         final orderDataSource = getIt<OrderRemoteDataSource>();
                         final dropoffAddress = userAddress;
                         final dropoffContactName = contactName;
