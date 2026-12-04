@@ -41,5 +41,9 @@
         <env name="XENDIT_SECRET_KEY" value=""/>
         <env name="TWILIO_SID" value=""/>
         <env name="FIREBASE_CREDENTIALS" value=""/>
+
+        <!-- Older tests book cash orders with plain factory users. The ID gate
+             itself is covered by CodIdentityVerificationTest, which turns it on. -->
+        <env name="COD_REQUIRES_VERIFIED_ID" value="false"/>
     </php>
 </phpunit>

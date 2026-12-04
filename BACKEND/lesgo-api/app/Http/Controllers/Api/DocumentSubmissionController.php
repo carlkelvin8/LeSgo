@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\DocumentVerification;
 use App\Http\Controllers\Controller;
+use App\Services\IdentityVerificationService;
 use App\Services\MediaStorageService;
 use App\Services\RegistrationDocumentService;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +35,12 @@ class DocumentSubmissionController extends Controller
             ->where('user_id', $user->id)
             ->where('document_type', 'valid_id')
             ->whereIn('status', ['pending', 'under_review', 'approved'])
+            // An approved ID past its expiry date must be replaceable.
+            ->where(function ($query) {
+                $query->where('status', '!=', 'approved')
+                    ->orWhereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
             ->first();
 
         if ($existing) {
@@ -236,7 +243,11 @@ class DocumentSubmissionController extends Controller
             $overallStatus = 'not_started';
         }
 
+        $identityStatus = IdentityVerificationService::statusFor($user);
+
         return $this->success([
+            'identity_status' => $identityStatus,
+            'cod_available' => IdentityVerificationService::canUseCashOnDelivery($user, $identityStatus),
             'overall_status' => $overallStatus,
             'verified_documents' => $verifiedCount,
             'pending_documents' => $pendingCount,
