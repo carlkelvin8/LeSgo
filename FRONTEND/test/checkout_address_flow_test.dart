@@ -90,7 +90,8 @@ void main() {
 
       // No address: the card prompts, and the address sheet opened by itself.
       expect(find.text('Add a delivery address'), findsWidgets);
-      expect(find.text('Select Delivery Address'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.text('Delivery address'), findsWidgets);
       expect(container.read(checkoutProvider).hasValidDropoffLocation, isFalse);
 
       // An address becomes available (e.g. added via Manage > Add Address).

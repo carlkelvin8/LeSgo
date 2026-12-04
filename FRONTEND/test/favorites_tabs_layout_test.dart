@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lesgo/core/di/injection.dart';
@@ -26,6 +27,14 @@ Future<TabBar> _pump(WidgetTester tester, double width) async {
 }
 
 void main() {
+  // Whether labels fit depends on their real width; the default test font draws
+  // every character as a full square, far wider than TT Fors.
+  setUpAll(() async {
+    final loader = FontLoader('TT Fors')
+      ..addFont(rootBundle.load('assets/fonts/TT Fors Trial DemiBold.ttf'));
+    await loader.load();
+  });
+
   testWidgets('tabs share the full width when they fit (wide phone)', (
     tester,
   ) async {
