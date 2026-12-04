@@ -33,6 +33,48 @@ class RegistrationPhoneProof
         return $token;
     }
 
+    /** Consume the proof in the same transaction that creates the account. */
+    public static function consumeForPhone(?string $phone, ?string $token): string
+    {
+        if ($phone === null || $token === null) {
+            throw ValidationException::withMessages([
+                'phone_verification_token' => 'Verify your mobile number by OTP to continue.',
+            ]);
+        }
+
+        $phone = self::normalize($phone);
+        if (!preg_match('/^\+[1-9][0-9]{6,14}$/', $phone)) {
+            throw ValidationException::withMessages([
+                'phone_number' => 'Enter a valid mobile number.',
+            ]);
+        }
+        self::consume($phone, $token);
+
+        return $phone;
+    }
+
+    /** Apply phone changes while the customer row is locked. */
+    public static function customerProfileAttributes(\App\Models\User $user, array $attributes, ?string $token): array
+    {
+        if (!array_key_exists('phone_number', $attributes) || !$user->isCustomer()) {
+            return $attributes;
+        }
+
+        $phone = $attributes['phone_number'] ?? '';
+        if ($token !== null) {
+            $attributes['phone_number'] = self::consumeForPhone($phone !== '' ? $phone : null, $token);
+            $attributes['phone_verified_at'] = now();
+        } elseif (self::normalize($phone) !== self::normalize($user->phone_number ?? '')) {
+            throw ValidationException::withMessages([
+                'phone_verification_token' => 'Verify your new mobile number by OTP before saving it.',
+            ]);
+        } else {
+            unset($attributes['phone_number']);
+        }
+
+        return $attributes;
+    }
+
     /** Call inside the account-creation transaction; failure rolls back consumption. */
     public static function consume(string $phone, string $token): void
     {

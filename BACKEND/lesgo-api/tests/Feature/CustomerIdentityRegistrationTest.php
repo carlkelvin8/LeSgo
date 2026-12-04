@@ -11,6 +11,12 @@ use Tests\TestCase;
 
 class CustomerIdentityRegistrationTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.google.client_id' => 'feature-test-google-client']);
+    }
+
     public function test_customer_registration_requires_selfie_and_government_id(): void
     {
         $response = $this->postJson('/api/v1/auth/register', [
@@ -51,6 +57,7 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user = User::where('email', 'verified-customer@example.com')->sole();
         $this->assertNotNull($user->profile_picture);
+        $this->assertSame($user->getRawOriginal('profile_picture'), $user->getRawOriginal('profile_photo_url'));
         Storage::disk('s3')->assertExists($user->getRawOriginal('profile_picture'));
 
         $document = DocumentVerification::where('user_id', $user->id)->sole();
@@ -63,7 +70,7 @@ class CustomerIdentityRegistrationTest extends TestCase
     public function test_new_google_customer_is_created_and_must_complete_identity_onboarding(): void
     {
         Http::fake([
-            'oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
                 'aud' => config('services.google.client_id'),
                 'sub' => 'google-customer-subject',
                 'email' => 'google-customer@example.com',
@@ -72,9 +79,15 @@ class CustomerIdentityRegistrationTest extends TestCase
             ]),
         ]);
 
+        $this->postJson('/api/v1/auth/google', ['id_token' => 'valid-test-token'])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+        $this->assertDatabaseMissing('users', ['email' => 'google-customer@example.com']);
+
         $response = $this->postJson('/api/v1/auth/google', [
             'id_token' => 'valid-test-token',
             'device_name' => 'feature-test',
+            'phone_number' => '09171234570',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234570'),
         ]);
 
         $response->assertOk()
@@ -84,6 +97,8 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user = User::where('email', 'google-customer@example.com')->sole();
         $this->assertNotNull($user->email_verified_at);
+        $this->assertSame('+639171234570', $user->phone_number);
+        $this->assertNotNull($user->phone_verified_at);
 
         $this->fakeMediaStorage();
         $token = $response->json('token');
@@ -99,6 +114,7 @@ class CustomerIdentityRegistrationTest extends TestCase
 
         $user->refresh();
         $this->assertNotNull($user->profile_picture);
+        $this->assertSame($user->getRawOriginal('profile_picture'), $user->getRawOriginal('profile_photo_url'));
         $this->assertDatabaseHas('document_verifications', [
             'user_id' => $user->id,
             'document_type' => 'valid_id',
@@ -117,7 +133,7 @@ class CustomerIdentityRegistrationTest extends TestCase
         $user->delete();
 
         Http::fake([
-            'oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
                 'aud' => config('services.google.client_id'),
                 'sub' => 'returning-google-subject',
                 'email' => 'returning-google-customer@example.com',
@@ -151,7 +167,7 @@ class CustomerIdentityRegistrationTest extends TestCase
         ]);
 
         Http::fake([
-            'oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
                 'aud' => config('services.google.client_id'),
                 'sub' => 'existing-google-subject',
                 'email' => $user->email,
@@ -173,7 +189,7 @@ class CustomerIdentityRegistrationTest extends TestCase
     public function test_google_login_does_not_create_a_missing_account(): void
     {
         Http::fake([
-            'oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
                 'aud' => config('services.google.client_id'),
                 'sub' => 'unknown-google-subject',
                 'email' => 'unknown-google-customer@example.com',

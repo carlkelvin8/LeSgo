@@ -59,7 +59,7 @@ class RegisterRequest extends FormRequest
             'latitude' => [$isCustomer ? 'required_with:address_line_1' : 'nullable', 'nullable', 'numeric', 'between:-90,90'],
             'longitude' => [$isCustomer ? 'required_with:address_line_1' : 'nullable', 'nullable', 'numeric', 'between:-180,180'],
             'date_of_birth' => ['nullable', 'date', 'before:today'],
-            'phone_verification_token' => [$isPartnerAdmin ? 'required' : 'nullable', 'string', 'size:64'],
+            'phone_verification_token' => ['required', 'string', 'size:64'],
             'terms_accepted' => ['required', 'boolean', 'accepted'],
             'privacy_accepted' => ['required', 'boolean', 'accepted'],
             'role' => [
@@ -76,7 +76,8 @@ class RegisterRequest extends FormRequest
             // ── Partner Admin fields ──────────────────────────────────────────
             'restaurant_name'         => [$isPartnerAdmin ? 'required' : 'nullable', 'string', 'max:255'],
             'zip_code'                => ['nullable', 'string', 'max:20'],
-            'selfie'                  => [($isPartnerAdmin || $isCustomer) ? 'required' : 'nullable', 'file', $isCustomer ? 'mimes:jpeg,jpg,png' : 'mimes:jpeg,jpg,png,pdf', 'max:10240'],
+            // The selfie becomes the profile photo, so it must be a photo.
+            'selfie'                  => [($isPartnerAdmin || $isCustomer) ? 'required' : 'nullable', 'file', 'mimes:jpeg,jpg,png', 'max:10240'],
             'valid_id'                => [$isPartnerAdmin ? 'required' : 'nullable', 'file', 'mimes:jpeg,jpg,png,pdf', 'max:10240'],
             'digital_signature'       => [$isPartnerAdmin ? 'required' : 'nullable', 'file', 'mimes:jpeg,jpg,png,pdf', 'max:10240'],
             'barangay_permit'         => [$isPartnerAdmin ? 'required' : 'nullable', 'file', 'mimes:jpeg,jpg,png,pdf,doc,docx', 'max:10240'],

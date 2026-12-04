@@ -88,23 +88,35 @@ class WalletService
 
     public static function completeTopUp(WalletTopUp $topUp): bool
     {
+        self::creditTopUpOnce($topUp);
+
+        return true;
+    }
+
+    /**
+     * Credit a paid top-up exactly once. Returns true only for the call that
+     * actually credited the wallet, so callers can notify the user once.
+     */
+    public static function creditTopUpOnce(WalletTopUp $topUp): bool
+    {
         if ($topUp->isPaid()) {
-            return true;
+            return false;
         }
 
         $userId = $topUp->user_id;
+        $credited = false;
 
-        DB::transaction(function () use ($topUp) {
+        DB::transaction(function () use ($topUp, &$credited) {
             $locked = WalletTopUp::whereKey($topUp->id)->lockForUpdate()->first();
 
-            if ($locked->isPaid()) {
+            if (! $locked || $locked->isPaid()) {
                 return;
             }
 
             self::credit(
                 $locked->user,
                 (float) $locked->amount,
-                'LesPay top-up via Xendit',
+                'LesPay top-up via '.self::providerLabel($locked->provider ?? null),
                 WalletTopUp::class,
                 $locked->id,
             );
@@ -113,6 +125,8 @@ class WalletService
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
+
+            $credited = true;
         });
 
         // Clear cache outside the transaction.
@@ -121,7 +135,16 @@ class WalletService
         } catch (\Throwable) {
         }
 
-        return true;
+        return $credited;
+    }
+
+    private static function providerLabel(?string $provider): string
+    {
+        return match (strtolower((string) $provider)) {
+            'paymongo' => 'PayMongo',
+            'xendit', '' => 'Xendit',
+            default => ucfirst(strtolower((string) $provider)),
+        };
     }
 
     private static function lockWalletForUser(User $user): Wallet

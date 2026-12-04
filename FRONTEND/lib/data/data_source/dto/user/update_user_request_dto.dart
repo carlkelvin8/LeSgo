@@ -9,6 +9,9 @@ class UpdateUserRequestDto {
   @JsonKey(name: 'phone_number')
   final String? phone;
 
+  @JsonKey(name: 'phone_verification_token')
+  final String? phoneVerificationToken;
+
   @JsonKey(name: 'date_of_birth')
   final String? dateOfBirth;
 
@@ -26,6 +29,7 @@ class UpdateUserRequestDto {
   UpdateUserRequestDto({
     this.name,
     this.phone,
+    this.phoneVerificationToken,
     this.dateOfBirth,
     this.gender,
     this.profilePhoto,

@@ -44,7 +44,11 @@ class AdminMiddleware
                 ->withErrors(['email' => 'Your administrator session expired. Please sign in again.']);
         }
 
-        $request->session()->put('admin_last_activity', now()->timestamp);
+        // The background reminder refresh is not the administrator doing something,
+        // so it must not push back the idle timeout.
+        if (! $request->routeIs('admin.pending-work')) {
+            $request->session()->put('admin_last_activity', now()->timestamp);
+        }
 
         return $next($request);
     }

@@ -288,13 +288,12 @@
 @endsection
 
 @section('scripts')
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 window.dashboardData = {
     dailyRevenue: @json($dailyRevenue),
     orderStatusDistribution: @json($orderStatusDistribution),
+    orderStatusLabels: @json(\App\Models\Order::STATUS_LABELS),
     dailyUsers: @json($dailyUsers)
 };
 </script>
-@vite('resources/js/dashboard-charts.js')
 @endsection

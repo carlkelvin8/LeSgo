@@ -1,6 +1,7 @@
 <?php
 
 \Illuminate\Support\Facades\Schedule::command('registration-fees:renew-partners')->hourly()->withoutOverlapping();
+\Illuminate\Support\Facades\Schedule::command('registration-fees:remind-renewals')->dailyAt('09:00')->withoutOverlapping();
 
 use App\Jobs\AutoCancelStaleOrdersJob;
 use App\Jobs\ExpireDriverTokensJob;
@@ -22,6 +23,9 @@ Schedule::command('orders:reassign-stale --timeout=10')->everyFiveMinutes();
 // Process scheduled orders ready for assignment — runs every minute
 Schedule::command('orders:process-scheduled')->everyMinute();
 
+// Credit LesPay top-ups paid at the gateway whose webhook/confirm was missed.
+Schedule::command('wallets:reconcile-topups --days=3')->everyFiveMinutes()->withoutOverlapping();
+
 // Revoke tokens for suspended drivers — runs nightly at 02:00
 Schedule::job(new ExpireDriverTokensJob, 'default')->dailyAt('02:00');
 
@@ -33,3 +37,17 @@ Schedule::command('queue:monitor-failed --threshold=5')->everyFifteenMinutes();
 
 // Prune driver location history — nightly at 03:00
 Schedule::command('driver-locations:cleanup --days=30')->dailyAt('03:00');
+
+Artisan::command('customers:audit-phone-verification', function () {
+    $customers = \App\Models\User::query()->where('role', 'customer');
+    $missing = (clone $customers)->where(function ($query) {
+        $query->whereNull('phone_number')->orWhereRaw("TRIM(phone_number) = ''");
+    })->count();
+    $unverified = (clone $customers)->whereNotNull('phone_number')
+        ->whereRaw("TRIM(phone_number) <> ''")->whereNull('phone_verified_at')->count();
+
+    $this->table(['Status', 'Active and inactive customer accounts'], [
+        ['No linked number', $missing],
+        ['Linked but unverified', $unverified],
+    ]);
+})->purpose('Count existing customers who need phone verification');

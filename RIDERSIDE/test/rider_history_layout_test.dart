@@ -70,6 +70,9 @@ void main() {
           large ? 'Lahat ng booking' : 'View all bookings',
         );
         await tester.scrollUntilVisible(clear, 200, scrollable: find.byType(Scrollable).last);
+        // Built is not the same as on screen: bring it fully into view.
+        await tester.ensureVisible(clear);
+        await tester.pump(const Duration(seconds: 1));
         await tester.tap(clear);
         await tester.pump(const Duration(seconds: 1)); // Decorative animations repeat.
         expect(history.state.selectedFilter, 'All');

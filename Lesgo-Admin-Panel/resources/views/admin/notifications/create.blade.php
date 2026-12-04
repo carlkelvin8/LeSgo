@@ -17,13 +17,13 @@
             <label class="block text-sm font-medium mb-1">User</label>
             <select name="user_id" class="w-full border border-gray-300 rounded-lg px-3 py-2">
                 <option value="">Select user</option>
-                @foreach($users as $user)<option value="{{ $user->id }}" @selected((string) old('user_id') === (string) $user->id)>{{ $user->name }} — {{ $user->email }} ({{ $user->role }})</option>@endforeach
+                @foreach($users as $user)<option value="{{ $user->id }}" @selected((string) old('user_id') === (string) $user->id)>{{ $user->name }} — {{ $user->email }} ({{ $user->roleLabel() }})</option>@endforeach
             </select>
         </div>
         <div id="role_recipient" class="hidden">
             <label class="block text-sm font-medium mb-1">User group</label>
             <select name="recipient_role" class="w-full border border-gray-300 rounded-lg px-3 py-2">
-                @foreach(['all'=>'All active users','customer'=>'Customers','driver'=>'Drivers','partner'=>'Partners','admin'=>'Admins'] as $value => $label)
+                @foreach(['all'=>'All active users','customer'=>'Customers','driver'=>'Drivers','partner'=>'Merchants (owners and staff)','admin'=>'Admins'] as $value => $label)
                     <option value="{{ $value }}" @selected(old('recipient_role') === $value)>{{ $label }}</option>
                 @endforeach
             </select>

@@ -665,6 +665,15 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
           debugPrint('  full payload         : ${createOrderRequest.toJson()}');
           // ─────────────────────────────────────────────────────────
 
+          if (!await ensurePaymentMethodAllowed(
+            _ref,
+            paymentMethod: state.paymentMethod,
+            context: context,
+          )) {
+            return;
+          }
+          if (!context.mounted) return;
+
           final walletOk = await validateWalletBalanceForOrder(
             _ref,
             amount: quotedFare.total,

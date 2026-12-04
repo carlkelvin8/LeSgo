@@ -7,10 +7,13 @@
 @endsection
 
 @section('content')
+<x-admin.account-tabs active="partners" />
+
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search partners..." />
-        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected', 'suspended' => 'Suspended']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'active' => 'Active', 'pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected', 'suspended' => 'Suspended']" />
+        <x-filter-input name="sort" label="Sort by" type="select" :options="['newest' => 'Newest first', 'oldest' => 'Oldest first', 'name_asc' => 'Name A–Z', 'name_desc' => 'Name Z–A']" />
     </x-filter-panel>
 </div>
 

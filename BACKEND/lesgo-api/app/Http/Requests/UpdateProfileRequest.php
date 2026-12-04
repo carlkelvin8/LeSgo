@@ -35,6 +35,7 @@ class UpdateProfileRequest extends FormRequest
                 'max:255',
                 Rule::unique('users', 'email')->ignore($userId),
             ],
+            'phone_verification_token' => ['nullable', 'string', 'size:64'],
             'phone_number' => [
                 'nullable',
                 'string',

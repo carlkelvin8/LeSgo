@@ -11,6 +11,7 @@ UpdateUserRequestDto _$UpdateUserRequestDtoFromJson(
 ) => UpdateUserRequestDto(
   name: json['name'] as String?,
   phone: json['phone_number'] as String?,
+  phoneVerificationToken: json['phone_verification_token'] as String?,
   dateOfBirth: json['date_of_birth'] as String?,
   gender: json['gender'] as String?,
   profilePhoto: json['profile_photo_url'] as String?,
@@ -23,6 +24,7 @@ Map<String, dynamic> _$UpdateUserRequestDtoToJson(
 ) => <String, dynamic>{
   'name': ?instance.name,
   'phone_number': ?instance.phone,
+  'phone_verification_token': ?instance.phoneVerificationToken,
   'date_of_birth': ?instance.dateOfBirth,
   'gender': ?instance.gender,
   'profile_photo_url': ?instance.profilePhoto,

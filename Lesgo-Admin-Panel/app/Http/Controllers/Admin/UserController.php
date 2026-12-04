@@ -19,30 +19,88 @@ class UserController extends Controller
 {
     use SearchEscaping;
 
+    private const SORTS = ['newest', 'oldest', 'name_asc', 'name_desc'];
+
     public function index(Request $request)
+    {
+        $tab = $this->activeTab($request);
+        $sort = $this->activeSort($request);
+        $counts = User::countsByTab($this->searchedQuery($request));
+
+        $query = $this->tabQuery($request, $tab);
+        if ($tab === 'merchants') {
+            $query->with(['partner', 'staffMemberships.partner']);
+        }
+
+        $users = $this->applySort($query, $sort)->paginate(20)->withQueryString();
+
+        return view('admin.users.index', compact('users', 'tab', 'sort', 'counts'));
+    }
+
+    /** Old links used ?role=, so a role picks its tab. Customers are the default. */
+    private function activeTab(Request $request): string
+    {
+        $tab = $request->string('tab')->toString();
+        if ($tab === 'all' || array_key_exists($tab, User::TAB_ROLES)) {
+            return $tab;
+        }
+
+        return $request->filled('role') ? User::tabForRole($request->string('role')->toString()) : 'customers';
+    }
+
+    private function activeSort(Request $request): string
+    {
+        $sort = $request->string('sort')->toString();
+
+        return in_array($sort, self::SORTS, true) ? $sort : 'newest';
+    }
+
+    /** Search and status filters, shared by every tab and its count. */
+    private function searchedQuery(Request $request)
     {
         $query = User::query();
 
         if ($request->filled('search')) {
-            $search = $this->escapeLikePattern($request->search);
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('phone_number', 'like', "%{$search}%");
+            $term = '%'.mb_strtolower($this->escapeLikePattern($request->search)).'%';
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(email) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(phone_number) LIKE ?', [$term]);
             });
-        }
-
-        if ($request->filled('role')) {
-            $query->where('role', $request->role);
         }
 
         if ($request->filled('status')) {
             $query->where('is_active', $request->status === 'active');
         }
 
-        $users = $query->latest()->paginate(20)->withQueryString();
+        return $query;
+    }
 
-        return view('admin.users.index', compact('users'));
+    private function tabQuery(Request $request, string $tab)
+    {
+        $query = $this->searchedQuery($request);
+
+        if ($tab !== 'all') {
+            $query->whereIn('role', User::TAB_ROLES[$tab]);
+        }
+
+        if ($tab === 'merchants' && in_array($request->type, ['owner', 'staff'], true)) {
+            $query->where('role', $request->type === 'staff' ? '=' : '!=', 'partner_staff');
+        }
+
+        return $query;
+    }
+
+    private function applySort($query, string $sort)
+    {
+        match ($sort) {
+            'oldest' => $query->orderBy('created_at')->orderBy('id'),
+            'name_asc' => $query->orderByRaw('LOWER(name) ASC')->orderBy('id'),
+            'name_desc' => $query->orderByRaw('LOWER(name) DESC')->orderByDesc('id'),
+            default => $query->orderByDesc('created_at')->orderByDesc('id'),
+        };
+
+        return $query;
     }
 
     public function show(User $user)
@@ -138,9 +196,9 @@ class UserController extends Controller
         $validated['password'] = Hash::make($validated['password']);
         $validated['is_active'] = true;
 
-        User::create($validated);
+        $created = User::create($validated);
 
-        return redirect()->route('admin.users.index')
+        return redirect()->to(User::indexUrlForRole($created->role))
             ->with('success', 'User created successfully.');
     }
 
@@ -206,6 +264,11 @@ class UserController extends Controller
         }
 
         $oldPerms = $user->admin_permissions;
+        // A new number has not been verified by anyone yet.
+        if (array_key_exists('phone_number', $validated)
+            && trim((string) $validated['phone_number']) !== trim((string) $user->phone_number)) {
+            $user->phone_verified_at = null;
+        }
         $user->update($validated);
 
         // Audit max level
@@ -214,18 +277,55 @@ class UserController extends Controller
                 \App\Models\AuditLog::create([
                     'user_id' => $request->user()?->id,
                     'action' => 'update_user_permissions',
-                    'auditable_type' => User::class,
-                    'auditable_id' => $user->id,
+                    'resource_type' => User::class,
+                    'resource_id' => $user->id,
                     'old_values' => ['admin_role' => $user->getOriginal('admin_role'), 'admin_permissions' => $oldPerms],
                     'new_values' => ['admin_role' => $validated['admin_role'] ?? null, 'admin_permissions' => $validated['admin_permissions'] ?? null],
                     'ip_address' => $request->ip(),
                     'user_agent' => $request->userAgent(),
+                    'occurred_at' => now(),
                 ]);
             }
         } catch (\Throwable $e) {}
 
         return redirect()->route('admin.users.show', $user)
             ->with('success', 'User updated successfully.');
+    }
+
+    /**
+     * Mark the user's current phone number as verified, e.g. after an admin
+     * confirmed it by calling the user. Recorded in the audit log.
+     */
+    public function verifyPhone(Request $request, User $user)
+    {
+        if (trim((string) $user->phone_number) === '') {
+            return back()->withErrors(['user' => 'This user has no phone number to verify.']);
+        }
+
+        if ($user->phone_verified_at) {
+            return back()->with('success', 'Phone number is already verified.');
+        }
+
+        $user->forceFill(['phone_verified_at' => now()])->save();
+
+        try {
+            \App\Models\AuditLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => 'verify_phone',
+                'event_type' => 'phone_verified_by_admin',
+                'event_category' => 'data_modification',
+                'resource_type' => User::class,
+                'resource_id' => $user->id,
+                'old_values' => ['phone_verified_at' => null],
+                'new_values' => ['phone_number' => $user->phone_number, 'phone_verified_at' => $user->phone_verified_at?->toIso8601String()],
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'occurred_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+        }
+
+        return back()->with('success', 'Phone number marked as verified.');
     }
 
     public function toggleStatus(User $user)
@@ -261,7 +361,7 @@ class UserController extends Controller
 
         $user->delete();
 
-        return redirect()->route('admin.users.index')
+        return redirect()->to(User::indexUrlForRole($user->role))
             ->with('success', 'User deleted successfully.');
     }
 
@@ -299,28 +399,12 @@ class UserController extends Controller
 
     public function export(Request $request)
     {
-        $query = User::query();
-
-        if ($request->filled('search')) {
-            $search = $this->escapeLikePattern($request->search);
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('phone_number', 'like', "%{$search}%");
-            });
-        }
-
-        if ($request->filled('role')) {
-            $query->where('role', $request->role);
-        }
-
-        if ($request->filled('status')) {
-            $query->where('is_active', $request->status === 'active');
-        }
+        $tab = $this->activeTab($request);
+        $query = $this->applySort($this->tabQuery($request, $tab), $this->activeSort($request));
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="users_export_' . now()->format('Y-m-d_His') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="'.($tab === 'customers' ? 'users' : $tab).'_export_' . now()->format('Y-m-d_His') . '.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -328,7 +412,7 @@ class UserController extends Controller
             $file = fopen('php://output', 'w');
             fputcsv($file, ['ID', 'Name', 'Email', 'Phone', 'Role', 'Admin Role', 'Status', 'Joined']);
 
-            $query->latest()->chunk(500, function ($users) use ($file) {
+            $query->chunk(500, function ($users) use ($file) {
                 foreach ($users as $user) {
                     fputcsv($file, [
                         $user->id,

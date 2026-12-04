@@ -39,7 +39,7 @@ class CustomerMissionController extends Controller
 
             // Reload missions to get updated progress
             $missions = CustomerMission::where('user_id', $user->id)
-                ->where('mission_date', $today)
+                ->whereDate('mission_date', $today)
                 ->orderBy('id')
                 ->get();
 
@@ -198,24 +198,38 @@ class CustomerMissionController extends Controller
             $rewardValue = $template->reward_amount ?? $template->reward_value ?? 0;
             $templateId = $template->id ?? null;
 
-            $mission = CustomerMission::firstOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'mission_type' => $missionType,
-                    'mission_date' => $date,
-                ],
-                [
-                    'mission_template_id' => $templateId,
-                    'title' => $title,
-                    'description' => $description,
-                    'current_progress' => 0,
-                    'goal_target' => $goalTarget,
-                    'is_completed' => false,
-                    'reward_type' => 'voucher',
-                    'reward_value' => $rewardValue,
-                    'reward_claimed' => false,
-                ]
-            );
+            // Look the day up with whereDate: the column is cast to a date but
+            // can be stored as "YYYY-MM-DD 00:00:00" (sqlite), where a plain
+            // equality never matches and the insert then trips the unique index.
+            $mission = CustomerMission::where('user_id', $user->id)
+                ->where('mission_type', $missionType)
+                ->whereDate('mission_date', $date)
+                ->first();
+
+            if (!$mission) {
+                try {
+                    $mission = CustomerMission::create([
+                        'user_id' => $user->id,
+                        'mission_type' => $missionType,
+                        'mission_date' => $date,
+                        'mission_template_id' => $templateId,
+                        'title' => $title,
+                        'description' => $description,
+                        'current_progress' => 0,
+                        'goal_target' => $goalTarget,
+                        'is_completed' => false,
+                        'reward_type' => 'voucher',
+                        'reward_value' => $rewardValue,
+                        'reward_claimed' => false,
+                    ]);
+                } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+                    // A parallel request created it first: use that row.
+                    $mission = CustomerMission::where('user_id', $user->id)
+                        ->where('mission_type', $missionType)
+                        ->whereDate('mission_date', $date)
+                        ->firstOrFail();
+                }
+            }
 
             // Keep template link and sync only if not completed nor claimed (prevent retroactive reward inflation)
             if ($mission->wasRecentlyCreated === false && !$mission->is_completed && !$mission->reward_claimed) {

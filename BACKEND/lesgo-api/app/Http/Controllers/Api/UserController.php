@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Models\User;
+use App\Services\RegistrationPhoneProof;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -131,7 +133,15 @@ class UserController extends Controller
             return $this->error('Forbidden', 403);
         }
 
-        $user->update($request->validated());
+        $data = $request->validated();
+        $proof = $data['phone_verification_token'] ?? null;
+        unset($data['phone_verification_token']);
+        $user = DB::transaction(function () use ($user, $data, $proof) {
+            $current = User::query()->lockForUpdate()->findOrFail($user->id);
+            $current->update(RegistrationPhoneProof::customerProfileAttributes($current, $data, $proof));
+
+            return $current;
+        });
 
         return $this->success($user, 'User updated successfully');
     }

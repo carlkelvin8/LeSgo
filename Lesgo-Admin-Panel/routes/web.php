@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\PartnerController;
 use App\Http\Controllers\Admin\PartnerOperationsController;
 use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\PendingWorkController;
 use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\RatingReviewController;
 use App\Http\Controllers\Admin\ReportController;
@@ -43,6 +44,9 @@ Route::post('/admin/2fa/verify', [TwoFactorAuthController::class, 'verify'])->na
 // Admin protected routes
 Route::prefix('admin')->name('admin.')->middleware(['admin', 'admin.audit'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // Unresolved work counts, refreshed by every open admin page
+    Route::get('/pending-work', PendingWorkController::class)->name('pending-work');
 
     // Administrator account and active sessions
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -77,6 +81,7 @@ Route::prefix('admin')->name('admin.')->middleware(['admin', 'admin.audit'])->gr
         Route::post('/users/{user}/password-reset-otp', [UserController::class, 'sendPasswordResetOtp'])
             ->middleware('throttle:3,1')->name('users.password-reset-otp');
         Route::post('/users/{user}/toggle', [UserController::class, 'toggleStatus'])->name('users.toggle');
+        Route::post('/users/{user}/verify-phone', [UserController::class, 'verifyPhone'])->name('users.verify-phone');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
         Route::delete('/users', [UserController::class, 'bulkDestroy'])->name('users.bulk-destroy');
     });
@@ -188,6 +193,7 @@ Route::prefix('admin')->name('admin.')->middleware(['admin', 'admin.audit'])->gr
         Route::get('/registration-fees/{registrationFee}', [\App\Http\Controllers\Admin\RegistrationFeeController::class, 'show'])->name('registration-fees.show');
         Route::post('/registration-fees/{registrationFee}/approve', [\App\Http\Controllers\Admin\RegistrationFeeController::class, 'approve'])->name('registration-fees.approve');
         Route::post('/registration-fees/{registrationFee}/waive', [\App\Http\Controllers\Admin\RegistrationFeeController::class, 'waive'])->name('registration-fees.waive');
+        Route::post('/registration-fees/{registrationFee}/exempt-renewal', [\App\Http\Controllers\Admin\RegistrationFeeController::class, 'exemptRenewal'])->name('registration-fees.exempt-renewal');
         Route::post('/registration-fees/{registrationFee}/reject', [\App\Http\Controllers\Admin\RegistrationFeeController::class, 'reject'])->name('registration-fees.reject');
     });
 

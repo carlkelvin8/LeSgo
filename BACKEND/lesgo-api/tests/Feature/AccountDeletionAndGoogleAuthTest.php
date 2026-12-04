@@ -51,7 +51,7 @@ class AccountDeletionAndGoogleAuthTest extends TestCase
     public function test_google_token_with_wrong_audience_cannot_login_or_delete(): void
     {
         $user = User::factory()->create(['google_id' => 'original-subject']);
-        Http::fake(['oauth2.googleapis.com/tokeninfo*' => Http::response([
+        Http::fake(['https://oauth2.googleapis.com/tokeninfo*' => Http::response([
             'aud' => 'another-app', 'sub' => $user->google_id,
             'email' => $user->email, 'email_verified' => 'true',
         ])]);
@@ -124,10 +124,47 @@ class AccountDeletionAndGoogleAuthTest extends TestCase
 
         $this->postJson('/api/v1/auth/google', [
             'id_token' => 'valid-google-token',
+            'phone_number' => '+639171234570',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234570'),
         ])->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('is_new_user', true)
             ->assertJsonPath('requires_identity_verification', true);
+    }
+
+    public function test_google_signup_needs_a_verified_phone_and_does_not_use_the_google_avatar(): void
+    {
+        $identity = User::factory()->make([
+            'name' => 'Avatar Customer',
+            'email' => 'avatar-google@example.com',
+            'google_id' => 'avatar-google-subject',
+        ]);
+        Http::fake([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+                'aud' => self::GOOGLE_CLIENT_ID,
+                'sub' => $identity->google_id,
+                'email' => $identity->email,
+                'email_verified' => 'true',
+                'picture' => 'https://lh3.googleusercontent.com/avatar.jpg',
+            ]),
+        ]);
+
+        $this->postJson('/api/v1/auth/google', ['id_token' => 'valid-google-token', 'auth_mode' => 'signup'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('phone_verification_token');
+        $this->assertDatabaseMissing('users', ['email' => $identity->email]);
+
+        $this->postJson('/api/v1/auth/google', [
+            'id_token' => 'valid-google-token',
+            'auth_mode' => 'signup',
+            'phone_number' => '+639171234571',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234571'),
+        ])->assertOk();
+
+        $user = User::where('email', $identity->email)->sole();
+        $this->assertNotNull($user->phone_verified_at);
+        $this->assertNull($user->getRawOriginal('profile_photo_url'));
+        $this->assertNull($user->getRawOriginal('profile_picture'));
     }
 
     public function test_google_customer_with_submitted_id_does_not_repeat_onboarding(): void
@@ -349,7 +386,7 @@ class AccountDeletionAndGoogleAuthTest extends TestCase
     private function fakeGoogleIdentity(User $user): void
     {
         Http::fake([
-            'oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
                 'aud' => self::GOOGLE_CLIENT_ID,
                 'sub' => $user->google_id,
                 'email' => $user->email,
