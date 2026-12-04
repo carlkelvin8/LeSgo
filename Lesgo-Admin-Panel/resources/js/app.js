@@ -1,8 +1,11 @@
 import Alpine from 'alpinejs';
 import Chart from 'chart.js/auto';
+import dashboardCharts from './dashboard-charts';
 
 window.Alpine = Alpine;
 window.Chart = Chart;
+// Must exist before Alpine starts, or x-data="dashboardCharts()" finds nothing.
+window.dashboardCharts = dashboardCharts;
 
 Alpine.store('toast', {
     items: [],
