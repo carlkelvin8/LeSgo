@@ -19,6 +19,8 @@ import '../../../provider/main/riderside/rider_location_provider.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/booking_workflow.dart';
+import '../../../../core/utils/live_refresh.dart';
+import '../../../provider/realtime/rider_order_sync.dart';
 import '../../../../core/utils/media_url_utils.dart';
 import '../../../../core/utils/rider_booking_mapper.dart';
 import '../../../../core/utils/lesbuy_manual_delivery_utils.dart';
@@ -61,6 +63,11 @@ class _RiderBookingDetailScreenState
     _fetchLatestStatus();
   }
 
+  late final LiveRefresh _liveRefresh = LiveRefresh(
+    fetch: _fetchLatestStatus,
+    blocked: () => !mounted || _isFetchingStatus || _isHandlingStatusChange,
+  );
+
   late BookingStatus _currentStatus;
   late String? _currentApiStatus;
   bool _isUpdating = false;
@@ -80,6 +87,12 @@ class _RiderBookingDetailScreenState
     _currentStatus = widget.booking.currentStatus;
     _currentApiStatus = widget.currentApiStatus;
     _fetchLatestStatus();
+    ref.listenManual(riderOrderChangeProvider, (_, next) {
+      final orderId = int.tryParse(widget.booking.id);
+      if (next != null && orderId != null && next.change.concerns(orderId)) {
+        _liveRefresh.request();
+      }
+    });
     
     // Resume order auto-refresh when entering detail screen
     ref.read(riderOrdersProvider.notifier).resumeAutoRefresh();
@@ -162,6 +175,7 @@ class _RiderBookingDetailScreenState
     } finally {
       if (mounted) {
         setState(() => _isFetchingStatus = false);
+        _liveRefresh.retryMissed();
       }
     }
   }
@@ -568,6 +582,7 @@ Future<void> _handleStatusChange(BookingStatus newStatus) async {
     }
   } finally {
     _isHandlingStatusChange = false;
+    _liveRefresh.retryMissed();
   }
 }  // end _handleStatusChange
 

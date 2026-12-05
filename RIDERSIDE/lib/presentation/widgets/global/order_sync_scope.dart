@@ -8,6 +8,7 @@ import '../../../core/services/order_sync_controller.dart';
 import '../../provider/auth/rider_auth_provider.dart';
 import '../../provider/main/merchantside/merchant_wallet_provider.dart';
 import '../../provider/realtime/merchant_order_sync.dart';
+import '../../provider/realtime/rider_order_sync.dart';
 
 /// Keeps live order updates running for whoever is signed in, on every screen.
 class OrderSyncScope extends ConsumerStatefulWidget {
@@ -53,6 +54,8 @@ class _OrderSyncScopeState extends ConsumerState<OrderSyncScope>
     if (!mounted) return;
     final user = ref.read(riderAuthProvider).user;
     if (user == null) return;
+
+    if (user.isDriver) ref.read(riderOrderSyncProvider)(change);
 
     if (user.isMerchant || user.isStaff) {
       refreshMerchantOrders(ref.invalidate, change);

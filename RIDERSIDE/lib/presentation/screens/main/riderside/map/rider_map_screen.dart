@@ -890,6 +890,19 @@ class _RiderMapScreenState extends ConsumerState<RiderMapScreen> {
         _fetchLiveTrackingData();
       }
     });
+    // The order on screen moved on (picked up, cancelled, reassigned).
+    ref.listen<String?>(
+      riderOrdersProvider.select(
+        (s) => widget.orderId == null
+            ? s.activeOrder?.status
+            : RiderRouteUtils.findOrder(s, widget.orderId!)?.status,
+      ),
+      (previous, next) {
+        if (!mounted) return;
+        if (next == null) setState(_polylines.clear);
+        _updateMarkers();
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(

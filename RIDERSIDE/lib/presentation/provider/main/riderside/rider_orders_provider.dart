@@ -101,9 +101,21 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
     state = RiderOrdersState();
   }
 
-  Future<void> loadOrders({bool silent = false}) async {
+  /// A live update arrived. A delivery in hand stays current even off duty;
+  /// otherwise an off-duty rider has nothing to keep up to date.
+  Future<void> syncOrders() async {
     if (_isDisposed) return;
-    if (!_ref.read(riderDutyProvider) && silent) return;
+    if (!_ref.read(riderDutyProvider) && state.activeOrder == null) return;
+    await _fetchOrders(silent: true);
+  }
+
+  Future<void> loadOrders({bool silent = false}) async {
+    if (!_isDisposed && !_ref.read(riderDutyProvider) && silent) return;
+    await _fetchOrders(silent: silent);
+  }
+
+  Future<void> _fetchOrders({required bool silent}) async {
+    if (_isDisposed) return;
     final revision = ++_loadRevision;
     final userId = _ref.read(riderAuthProvider).user?.id;
     bool isCurrent() => !_isDisposed && revision == _loadRevision &&
@@ -134,7 +146,11 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
       final active = reconcileActiveOrders(all, state.activeOrder, driverProfileId);
 
-      _notifyOrderChanges(available, active.isNotEmpty ? active.first : null);
+      _notifyOrderChanges(
+        // No new-order alerts for a rider who is off duty.
+        _ref.read(riderDutyProvider) ? available : const [],
+        active.isNotEmpty ? active.first : null,
+      );
 
       state = state.copyWith(
         availableOrders: available,

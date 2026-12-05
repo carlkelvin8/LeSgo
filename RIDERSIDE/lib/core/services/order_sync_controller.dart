@@ -51,6 +51,8 @@ class OrderChange {
 
   /// An order was completed or cancelled, so money and history moved too.
   final bool finished;
+
+  bool concerns(int orderId) => everything || orderIds.contains(orderId);
 }
 
 /// Turns socket events into "fetch these again". The API stays the source of
