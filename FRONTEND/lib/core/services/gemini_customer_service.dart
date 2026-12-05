@@ -10,6 +10,7 @@ import '../di/local_storage_service.dart';
 import '../network/dio_client.dart';
 import '../network/gemini_relay_client.dart';
 import 'chat_agent.dart';
+import 'lesly/lesly_language.dart';
 
 class GeminiCustomerService {
   static const _modelCandidates = [
@@ -20,6 +21,9 @@ class GeminiCustomerService {
 
   static const _offTopicReply =
       'I can only help with your LeSgo app: booking, orders, LesPay, vouchers, missions, reports and your account.';
+
+  static const _offTopicReplyFil =
+      'Tungkol lang sa LeSgo app ang matutulungan ko: booking, order, LesPay, voucher, mission, report at account mo.';
 
   static const _systemInstruction =
       '''
@@ -122,7 +126,10 @@ You are an agent with tools that use the customer's real account. Prefer doing o
   Future<AgentReply> respond(String message) async {
     final trimmed = message.trim();
     if (_isClearlyOffTopic(trimmed)) {
-      return const AgentReply(_offTopicReply, mood: IbowExpression.neutral);
+      return AgentReply(
+        LeslyLanguage.isFilipino(trimmed) ? _offTopicReplyFil : _offTopicReply,
+        mood: IbowExpression.neutral,
+      );
     }
 
     // 1. Things the agent can do on its own, deterministically.
@@ -174,6 +181,13 @@ You are an agent with tools that use the customer's real account. Prefer doing o
           response = await _session!.sendMessage(Content.functionResponses(results));
         }
 
+        // Nothing at all came back (for example the relay route is missing):
+        // the other models would answer the same way.
+        if (response.candidates.isEmpty) {
+          _session = null;
+          break;
+        }
+
         final raw = _extractResponseText(response);
         if (raw != null && raw.isNotEmpty) {
           _activeModel = modelName;
@@ -201,6 +215,8 @@ You are an agent with tools that use the customer's real account. Prefer doing o
         if (kDebugMode) {
           debugPrint('Gemini $modelName unexpected error: $e');
         }
+        // A missing relay or no network fails the same way for every model.
+        break;
       }
     }
     return null;
@@ -272,9 +288,12 @@ You are an agent with tools that use the customer's real account. Prefer doing o
 
   String? _tryLocalAnswer(String message, {bool force = false}) {
     final normalized = message.toLowerCase();
+    final fil = LeslyLanguage.isFilipino(normalized);
 
     if (_isInScopeGreeting(normalized)) {
-      return "Hi, I'm Lesly, your LeSgo assistant! What do you want to do? I can book a ride or delivery, check your orders or LesPay, or send a report.";
+      return fil
+          ? 'Kumusta! Ako si Lesly, ang LeSgo assistant mo. Ano ang gagawin natin? Puwede akong mag-book ng ride o delivery, tingnan ang order o LesPay mo, o mag-send ng report.'
+          : "Hi, I'm Lesly, your LeSgo assistant! What do you want to do? I can book a ride or delivery, check your orders or LesPay, or send a report.";
     }
 
     if (_containsAny(normalized, [
@@ -287,7 +306,12 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'magkano',
       'presyo',
       'bayad',
+      'pamasahe',
     ])) {
+      if (fil) {
+        return 'Nakadepende ang presyo sa LeSgo sa service, layo, at dami ng demand. '
+            'Ilagay ang pupuntahan o pumili ng tindahan, at makikita mo ang estimate bago ka mag-confirm.';
+      }
       return 'LeSgo rates depend on the service (ride, LeSeat food delivery, or LesBuy), distance, and current demand. '
           'Open the app, enter your destination or pick a restaurant/store, and you\'ll see the estimated fare or delivery fee before you confirm, with no surprise charges. '
           'For a specific trip, check the estimate shown at checkout or booking.';
@@ -299,11 +323,17 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'order status',
       'saan na',
     ])) {
+      if (fil) {
+        return 'Para i-track ang order, buksan ang Transactions o ang active order screen. Kung parang naipit, pumunta sa Settings > Support Tickets.';
+      }
       return 'To track your order, open the app and go to Transactions or your active order screen. '
           'You should see live status updates there. If it looks stuck, open Settings > Support Tickets and our team can help.';
     }
 
     if (_containsAny(normalized, ['refund', 'cancel', 'cancelled'])) {
+      if (fil) {
+        return 'Para sa cancel o refund, tingnan muna ang order details sa Transactions. Kung kailangan pa ng tulong, pumunta sa Settings > Support Tickets at ilagay ang order reference.';
+      }
       return 'For cancellations or refunds, check your order details in Transactions first. '
           'If you still need help, open Settings > Support Tickets and include your order reference so our team can assist.';
     }
@@ -315,6 +345,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'top-up',
       'balance',
     ])) {
+      if (fil) {
+        return 'Para sa LesPay, buksan ang LesPay at tingnan ang balance at transaction history. Kung pumalya ang top-up o bayad, maghintay ng ilang minuto at i-refresh. Kung hindi pa rin, Settings > Support Tickets.';
+      }
       return 'For LesPay wallet issues, open the LesPay section and check your balance and transaction history. '
           'If a top-up or payment failed, wait a few minutes and refresh. For unresolved issues, use Settings > Support Tickets.';
     }
@@ -328,6 +361,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'reward',
       'referral',
     ])) {
+      if (fil) {
+        return 'Buksan ang menu ng LeSgo app para makita ang voucher, mission, loyalty reward, o referral mo. Kung ayaw gumana ng reward, i-send ang pangalan o code sa Settings > Support Tickets.';
+      }
       return 'Open the LeSgo app menu to view your vouchers, missions, loyalty rewards, or referral progress. '
           'Check the item details for eligibility and expiry. If a valid reward is not applying, send its name or code through Settings > Support Tickets.';
     }
@@ -340,6 +376,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'address',
       'notification',
     ])) {
+      if (fil) {
+        return 'Para sa account, buksan ang Profile o Settings para palitan ang detalye, address, password, at notification. Kung hindi makapag-sign in, gamitin ang Forgot Password.';
+      }
       return 'For account help, open Profile or Settings to update your details, saved addresses, password, and notifications. '
           'If you cannot sign in, use Forgot Password on the login screen or contact us through Settings > Support Tickets.';
     }
@@ -353,6 +392,9 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'late',
       'delay',
     ])) {
+      if (fil) {
+        return 'Buksan ang active order o Transactions para sa status. Kung late, mali o kulang ang item, o may concern sa rider, gumawa ng Support Ticket at ilagay ang order reference.';
+      }
       return 'Open the active order or Transactions to check the latest delivery status. '
           'For a delay, missing or wrong item, or a driver concern, create a Support Ticket and include the order reference so the team can investigate.';
     }
@@ -363,10 +405,16 @@ You are an agent with tools that use the customer's real account. Prefer doing o
       'contact',
       'help center',
     ])) {
+      if (fil) {
+        return 'Pumunta sa Settings > Support Tickets para gumawa o tingnan ang request. Ilagay ang order reference at maikling paliwanag.';
+      }
       return 'Go to Settings > Support Tickets to create or review a request. Include your order reference and a short description so the LeSgo support team can assist faster.';
     }
 
     if (force) {
+      if (fil) {
+        return 'Matutulungan kita sa LeSgo order, delivery, LesPay, voucher, mission, at account settings. Ilarawan ang problema o buksan ang Settings > Support Tickets.';
+      }
       return 'I can help with LeSgo orders, deliveries, LesPay, vouchers, missions, and account settings. '
           'Please describe the app issue or open Settings > Support Tickets for help from the support team.';
     }

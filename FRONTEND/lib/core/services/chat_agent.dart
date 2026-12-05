@@ -17,6 +17,7 @@ import '../utils/order_cancel_utils.dart';
 import '../utils/order_progress.dart';
 import '../utils/order_service_labels.dart';
 import 'lesly/lesly_booking_bus.dart';
+import 'lesly/lesly_language.dart';
 import 'lesly/lesly_wake_word.dart';
 
 enum AgentActionKind { cancelOrder, reorder, bookNow, report }
@@ -405,17 +406,25 @@ class ChatAgentTools {
 
   // ---- actions ------------------------------------------------------------
 
-  AgentAction cancelActionFor(String ref) => _cancelAction(_byRef[ref]!, null);
-  AgentAction reorderActionFor(String ref) => _reorderAction(_byRef[ref]!);
+  AgentAction cancelActionFor(String ref, {bool filipino = false}) =>
+      _cancelAction(_byRef[ref]!, null, filipino: filipino);
+  AgentAction reorderActionFor(String ref, {bool filipino = false}) =>
+      _reorderAction(_byRef[ref]!, filipino: filipino);
 
-  AgentAction _cancelAction(OrderDto order, String? reason) {
+  AgentAction _cancelAction(
+    OrderDto order,
+    String? reason, {
+    bool filipino = false,
+  }) {
     final service = OrderServiceLabels.labelForOrder(order);
     final total = Money.format(order.effectiveTotalAmount);
     return AgentAction(
       id: 'cancel-${order.id}',
       kind: AgentActionKind.cancelOrder,
-      label: 'Yes, cancel it',
-      detail: 'Cancel your $service order • $total?',
+      label: filipino ? 'Oo, i-cancel' : 'Yes, cancel it',
+      detail: filipino
+          ? 'I-cancel ang $service order mo • $total?'
+          : 'Cancel your $service order • $total?',
       run: () async {
         final res = await _orders.cancelOrder(
           order.id,
@@ -424,12 +433,14 @@ class ChatAgentTools {
               : reason.trim(),
         );
         if (!res.success) throw Exception('Cancel failed');
-        return 'Done. Your $service order was cancelled.';
+        return filipino
+            ? 'Tapos na. Na-cancel ang $service order mo.'
+            : 'Done. Your $service order was cancelled.';
       },
     );
   }
 
-  AgentAction _reorderAction(OrderDto order) {
+  AgentAction _reorderAction(OrderDto order, {bool filipino = false}) {
     final service = OrderServiceLabels.labelForOrder(order);
     final total = Money.format(order.effectiveTotalAmount);
     final first = order.effectiveItems.isNotEmpty
@@ -438,33 +449,42 @@ class ChatAgentTools {
     return AgentAction(
       id: 'reorder-${order.id}',
       kind: AgentActionKind.reorder,
-      label: 'Order again',
+      label: filipino ? 'Order ulit' : 'Order again',
       detail:
-          '${first != null ? '$first • ' : ''}$service • $total will be placed again.',
+          '${first != null ? '$first • ' : ''}$service • $total ${filipino ? 'ay io-order ulit.' : 'will be placed again.'}',
       run: () async {
         final res = await _orders.reorderOrder(order.id);
         if (!res.success) throw Exception('Reorder failed');
-        return 'Placed! Your $service order is on its way to being confirmed.';
+        return filipino
+            ? 'Na-order na! Hinihintay na lang ang kumpirmasyon ng $service order mo.'
+            : 'Placed! Your $service order is on its way to being confirmed.';
       },
     );
   }
 
-  AgentAction? bookNowActionIfReady() {
+  AgentAction? bookNowActionIfReady({bool filipino = false}) {
     final target = _bus.active;
     if (target == null || target.readiness?.call() != null) return null;
-    return _bookNowAction(target);
+    return _bookNowAction(target, filipino: filipino);
   }
 
-  AgentAction _bookNowAction(LeslyBookingTarget target) {
+  AgentAction _bookNowAction(
+    LeslyBookingTarget target, {
+    bool filipino = false,
+  }) {
     return AgentAction(
       id: 'book-${target.service}-${DateTime.now().millisecondsSinceEpoch}',
       kind: AgentActionKind.bookNow,
-      label: 'Book now',
-      detail: 'Book this ${target.service} with the details on screen.',
+      label: filipino ? 'I-book na' : 'Book now',
+      detail: filipino
+          ? 'I-book ang ${target.service} gamit ang detalye sa screen.'
+          : 'Book this ${target.service} with the details on screen.',
       autoRun: true,
       run: () async {
         await target.book();
-        return 'Booking your ${target.service} now. Follow the screen for payment or rider search.';
+        return filipino
+            ? 'Bino-book na ang ${target.service} mo. Sundan ang screen para sa bayad o paghahanap ng rider.'
+            : 'Booking your ${target.service} now. Follow the screen for payment or rider search.';
       },
     );
   }
@@ -639,8 +659,16 @@ class ChatAgent {
   /// Returns null when the message isn't one of the things the agent handles.
   Future<AgentReply?> handle(String message) async {
     final t = message.toLowerCase().trim();
+    final fil = LeslyLanguage.isFilipino(t);
+    if (LeslyLanguage.isHowTo(t)) {
+      // A question about how something works must never start it.
+      final explained = _explain(t, fil);
+      if (explained != null) return explained;
+    }
     try {
-      if (LeslyBookNow.matches(t)) return _bookNow();
+      if (LeslyBookNow.matches(t)) return _bookNow(fil);
+      // "Don't book it", "book it later": never act, and say so.
+      if (LeslyBookNow.mentions(t)) return _notBooked(fil);
       if (_has(t, [
         'transaction',
         'transactions',
@@ -650,19 +678,16 @@ class ChatAgent {
         'top up history',
         'mga bayad',
       ])) {
-        return await _transactions();
+        return await _transactions(fil);
       }
-      if (_has(t, ['cancel', 'kansel', 'ikansela'])) return await _cancel();
-      if (_has(t, [
-        'order again',
-        'reorder',
-        're-order',
-        'repeat my order',
-        'same order',
-        'ulitin',
-        'order ulit',
-      ])) {
-        return await _reorder(_namedService(t));
+      if (LeslyCancel.mentions(t)) {
+        if (LeslyCancel.refused(t)) return _notCancelled(fil);
+        // Questions and complaints about a cancellation are answered further
+        // up the chain, never with a cancel button or a tracking summary.
+        return LeslyCancel.requested(t) ? await _cancel(fil) : null;
+      }
+      if (_has(t, _reorderWords)) {
+        return await _reorder(_namedService(t), fil);
       }
       if (_has(t, [
         'balance',
@@ -670,26 +695,13 @@ class ChatAgent {
         'magkano ang lespay',
         'magkano ang wallet',
         'ilan ang lespay',
+        'laman ng wallet',
+        'laman ng lespay',
       ])) {
-        return await _balance();
+        return await _balance(fil);
       }
-      if (RegExp(r'\bbook\b').hasMatch(t) ||
-          _has(t, [
-            'pa-book',
-            'magpa-book',
-            'place an order',
-            'place a new order',
-            'place my order',
-            'start an order',
-            'order food',
-            'i want to order',
-            'gusto kong mag-order',
-            'need a ride',
-            'pa-deliver',
-            'padala',
-            'sakay',
-          ])) {
-        return _book(t);
+      if (_wantsBooking(t)) {
+        return _book(t, fil);
       }
       if (_has(t, [
         'where is my order',
@@ -699,9 +711,13 @@ class ChatAgent {
         'status of my',
         'saan na',
         'nasaan na',
+        'asan na',
+        'nasan na',
+        'asan yung',
+        'nasan yung',
         'my order',
       ])) {
-        return await _track();
+        return await _track(fil);
       }
       if (_has(t, [
         'recent orders',
@@ -710,73 +726,164 @@ class ChatAgent {
         'order history',
         'past orders',
       ])) {
-        return await _recent();
+        return await _recent(fil);
       }
       if (_has(t, ['voucher', 'promo', 'discount', 'offers', 'mission'])) {
         tools.addLinks(['offers', 'missions']);
         final fx = tools.takeSideEffects();
         return AgentReply(
-          'Here are your offers and missions. Check each one for eligibility and expiry.',
+          fil
+              ? 'Ito ang mga offer at mission mo. Tingnan ang eligibility at expiry ng bawat isa.'
+              : 'Here are your offers and missions. Check each one for eligibility and expiry.',
           mood: IbowExpression.happy,
           links: fx.links,
         );
       }
     } catch (e) {
-      return const AgentReply(
-        "Sorry, I couldn't reach your orders right now. Please try again in a moment.",
+      return AgentReply(
+        fil
+            ? 'Pasensya na, hindi ko maabot ang mga order mo ngayon. Subukan ulit maya-maya.'
+            : "Sorry, I couldn't reach your orders right now. Please try again in a moment.",
         mood: IbowExpression.sad,
       );
     }
     return null;
   }
 
-  AgentReply _bookNow() {
-    final action = tools.bookNowActionIfReady();
+  static const _cancelWords = ['cancel', 'kansel', 'ikansela'];
+
+  static const _reorderWords = [
+    'order again',
+    'reorder',
+    're-order',
+    'repeat my order',
+    'same order',
+    'ulitin',
+    'order ulit',
+  ];
+
+  static bool _wantsBooking(String t) =>
+      RegExp(r'\bbook\b').hasMatch(t) ||
+      _has(t, [
+        'pa-book',
+        'magpa-book',
+        'place an order',
+        'place a new order',
+        'place my order',
+        'start an order',
+        'order food',
+        'i want to order',
+        'gusto kong mag-order',
+        'need a ride',
+        'pa-deliver',
+        'padala',
+        'sakay',
+      ]);
+
+  /// Steps for "how do I ..." questions, with a button to the right screen.
+  AgentReply? _explain(String t, bool fil) {
+    final String text;
+    final List<String> screens;
+    if (_has(t, _cancelWords)) {
+      text = fil
+          ? 'Para mag-cancel, buksan ang order sa Order History at pindutin ang Cancel habang puwede pa. O sabihin mo lang na "i-cancel ang order ko".'
+          : 'To cancel, open the order in Order History and tap Cancel while it is still allowed. Or just tell me "cancel my order".';
+      screens = ['orders'];
+    } else if (_has(t, _reorderWords)) {
+      text = fil
+          ? 'Para umorder ulit, buksan ang natapos na order sa Order History. O sabihin mo lang na "order ulit".'
+          : 'To order again, open a completed order in Order History. Or just tell me "order again".';
+      screens = ['orders'];
+    } else if (_wantsBooking(t)) {
+      final named = _bookingServices(t);
+      text = fil
+          ? 'Para mag-book: buksan ang service, i-pin ang pickup at drop-off o pumili ng items, tingnan ang presyo, tapos sabihin ang "book now".'
+          : 'To book: open the service, pin pickup and drop-off or pick your items, check the price, then say "book now".';
+      screens = named.length == 1
+          ? named
+          : ['ride', 'delivery', 'food', 'shop', 'transport'];
+    } else {
+      return null;
+    }
+    tools.addLinks(screens);
+    return AgentReply(text, links: tools.takeSideEffects().links);
+  }
+
+  AgentReply _notBooked(bool fil) => AgentReply(
+    fil
+        ? 'Sige, wala akong bino-book. Sabihin ang "book now" kapag gusto mo nang ituloy.'
+        : 'Okay, I have not booked anything. Say "book now" when you want me to place it.',
+  );
+
+  AgentReply _notCancelled(bool fil) => AgentReply(
+    fil ? 'Sige, wala akong ika-cancel.' : 'Okay, I will not cancel anything.',
+  );
+
+  AgentReply _bookNow(bool fil) {
+    final action = tools.bookNowActionIfReady(filipino: fil);
     if (action == null) {
       final target = LeslyBookingBus.instance.active;
       final missing = target?.readiness?.call();
       return AgentReply(
         missing ??
-            'Open a booking first. Tell me what you need, like "book a ride" or "send a parcel", then pin the addresses and say "book now".',
+            (fil
+                ? 'Magbukas muna ng booking. Sabihin ang kailangan mo, gaya ng "book a ride", i-pin ang address, tapos sabihin ang "book now".'
+                : 'Open a booking first. Tell me what you need, like "book a ride" or "send a parcel", then pin the addresses and say "book now".'),
         mood: IbowExpression.neutral,
       );
     }
     return AgentReply(
-      'Booking it now.',
+      fil ? 'Bino-book ko na.' : 'Booking it now.',
       mood: IbowExpression.happy,
       actions: [action],
     );
   }
 
-  Future<AgentReply> _transactions() async {
+  Future<AgentReply> _transactions(bool fil) async {
     final result = await tools.getWalletTransactions(limit: 3);
     final list = (result['transactions'] as List).cast<Map<String, Object?>>();
     final links = tools.takeSideEffects().links;
     if (list.isEmpty) {
-      return AgentReply('You have no LesPay transactions yet.', links: links);
+      return AgentReply(
+        fil
+            ? 'Wala ka pang LesPay transaction.'
+            : 'You have no LesPay transactions yet.',
+        links: links,
+      );
     }
     final lines = [
       for (final t in list)
         '• ${t['type'] == 'credit' ? '+' : '-'}${Money.format((t['amount_php'] as num).toDouble())} ${t['description'] ?? ''}'.trimRight(),
     ];
     return AgentReply(
-      'Your latest LesPay transactions:\n${lines.join('\n')}',
+      '${fil ? 'Ang mga huli mong LesPay transaction' : 'Your latest LesPay transactions'}:\n${lines.join('\n')}',
       mood: IbowExpression.happy,
       links: links,
     );
   }
 
-  Future<AgentReply> _track() async {
+  Future<AgentReply> _track(bool fil) async {
     final all = await tools.loadOrders();
     final active = all.where((e) => ChatAgentTools.isActive(e.value)).toList();
     if (active.isEmpty) {
       final last = all.isEmpty ? null : all.first;
-      final tail = last == null
-          ? ''
-          : ' Your latest order (${OrderServiceLabels.labelForOrder(last.value)}, ${Money.format(last.value.effectiveTotalAmount)}) is ${OrderProgress.of(service: OrderServiceLabels.labelForOrder(last.value), status: last.value.status).headline.toLowerCase()}.';
+      var tail = '';
+      if (last != null) {
+        final service = OrderServiceLabels.labelForOrder(last.value);
+        final total = Money.format(last.value.effectiveTotalAmount);
+        final status = OrderProgress.of(
+          service: service,
+          status: last.value.status,
+        ).headline.toLowerCase();
+        tail = fil
+            ? ' Ang huli mong order ($service, $total): $status.'
+            : ' Your latest order ($service, $total) is $status.';
+      }
       tools.addLinks(['orders']);
       return AgentReply(
-        "You don't have any active orders right now.$tail",
+        fil
+            ? 'Wala kang active na order ngayon.$tail'
+            : "You don't have any active orders right now.$tail",
         mood: IbowExpression.neutral,
         links: tools.takeSideEffects().links,
       );
@@ -790,21 +897,30 @@ class ChatAgent {
       lines.add('• ${s['service']}: ${s['status_text']}.$driver');
     }
     final more = active.length > 3
-        ? '\n+${active.length - 3} more active.'
+        ? '\n+${active.length - 3} ${fil ? 'pang active' : 'more active'}.'
         : '';
+    final heading = fil
+        ? (active.length == 1
+              ? 'Ito ang active order mo'
+              : 'Ito ang mga active order mo')
+        : (active.length == 1
+              ? 'Here is your active order'
+              : 'Here are your active orders');
     return AgentReply(
-      '${active.length == 1 ? 'Here is your active order' : 'Here are your active orders'}:\n${lines.join('\n')}$more',
+      '$heading:\n${lines.join('\n')}$more',
       mood: IbowExpression.happy,
       links: [const AgentLink('Order History', MainRoutes.orderHistory)],
     );
   }
 
-  Future<AgentReply> _recent() async {
+  Future<AgentReply> _recent(bool fil) async {
     final all = await tools.loadOrders();
     if (all.isEmpty) {
       tools.addLinks(['ride', 'food']);
       return AgentReply(
-        "You haven't placed any orders yet. Want to start one?",
+        fil
+            ? 'Wala ka pang order. Gusto mo bang magsimula?'
+            : "You haven't placed any orders yet. Want to start one?",
         links: tools.takeSideEffects().links,
       );
     }
@@ -816,12 +932,12 @@ class ChatAgent {
       );
     }
     return AgentReply(
-      'Your latest orders:\n${lines.join('\n')}',
+      '${fil ? 'Ang mga huli mong order' : 'Your latest orders'}:\n${lines.join('\n')}',
       links: [const AgentLink('Order History', MainRoutes.orderHistory)],
     );
   }
 
-  Future<AgentReply> _cancel() async {
+  Future<AgentReply> _cancel(bool fil) async {
     final all = await tools.loadOrders();
     final cancellable = all
         .where(
@@ -831,24 +947,31 @@ class ChatAgent {
         )
         .toList();
     if (cancellable.isEmpty) {
-      return const AgentReply(
-        "You don't have an order that can be cancelled right now.",
+      return AgentReply(
+        fil
+            ? 'Wala kang order na puwedeng i-cancel ngayon.'
+            : "You don't have an order that can be cancelled right now.",
         mood: IbowExpression.sad,
       );
     }
     final actions = [
-      for (final e in cancellable.take(3)) tools.cancelActionFor(e.key),
+      for (final e in cancellable.take(3))
+        tools.cancelActionFor(e.key, filipino: fil),
     ];
     return AgentReply(
       actions.length == 1
-          ? 'I can cancel this one for you. Tap the button to confirm.'
-          : 'Which order should I cancel? Tap the one you mean.',
+          ? (fil
+                ? 'Puwede kong i-cancel ito. I-tap ang button para kumpirmahin.'
+                : 'I can cancel this one for you. Tap the button to confirm.')
+          : (fil
+                ? 'Aling order ang i-cancel ko? I-tap ang tinutukoy mo.'
+                : 'Which order should I cancel? Tap the one you mean.'),
       mood: IbowExpression.surprised,
       actions: actions,
     );
   }
 
-  Future<AgentReply> _reorder(String? service) async {
+  Future<AgentReply> _reorder(String? service, bool fil) async {
     final all = await tools.loadOrders();
     for (final entry in all) {
       final order = entry.value;
@@ -858,34 +981,40 @@ class ChatAgent {
         continue;
       }
       return AgentReply(
-        'Want the same $name order again? Tap the button to place it.',
+        fil
+            ? 'Gusto mo ulit ang parehong $name order? I-tap ang button para i-order.'
+            : 'Want the same $name order again? Tap the button to place it.',
         mood: IbowExpression.happy,
-        actions: [tools.reorderActionFor(entry.key)],
+        actions: [tools.reorderActionFor(entry.key, filipino: fil)],
       );
     }
 
     if (service != null) tools.addLinks([service]);
     return AgentReply(
-      "I couldn't find a completed order to repeat yet.",
+      fil
+          ? 'Wala pa akong makitang natapos na order na uulitin.'
+          : "I couldn't find a completed order to repeat yet.",
       mood: IbowExpression.sad,
       links: tools.takeSideEffects().links,
     );
   }
 
-  Future<AgentReply> _balance() async {
+  Future<AgentReply> _balance(bool fil) async {
     final b = await tools.getWalletBalance();
     final amount = Money.format((b['balance_php'] as num).toDouble());
     tools.addLinks(['wallet']);
     return AgentReply(
-      'Your LesPay balance is $amount.',
+      fil
+          ? 'Ang LesPay balance mo ay $amount.'
+          : 'Your LesPay balance is $amount.',
       mood: IbowExpression.happy,
       links: tools.takeSideEffects().links,
     );
   }
 
-  AgentReply _book(String t) {
+  static List<String> _bookingServices(String t) {
     final named = _namedService(t);
-    final screens = [
+    return [
       if (named != null)
         named
       else ...[
@@ -898,6 +1027,10 @@ class ChatAgent {
           'delivery',
       ],
     ];
+  }
+
+  AgentReply _book(String t, bool fil) {
+    final screens = _bookingServices(t);
     tools.addLinks(
       screens.isEmpty
           ? ['ride', 'delivery', 'food', 'shop', 'transport']
@@ -906,10 +1039,16 @@ class ChatAgent {
     final links = tools.takeSideEffects().links;
     return AgentReply(
       screens.length != 1
-          ? 'Which service do you need? Pick one below.'
+          ? (fil
+                ? 'Aling service ang kailangan mo? Pumili sa ibaba.'
+                : 'Which service do you need? Pick one below.')
           : (screens.first == 'food' || screens.first == 'shop')
-          ? 'Opening it now. Pick what you want, then check out when ready.'
-          : 'Opening it now. Pin your pickup and drop-off, check the fare, then say "book now".',
+          ? (fil
+                ? 'Binubuksan ko na. Pumili ng gusto mo, tapos mag-check out.'
+                : 'Opening it now. Pick what you want, then check out when ready.')
+          : (fil
+                ? 'Binubuksan ko na. I-pin ang pickup at drop-off, tingnan ang pamasahe, tapos sabihin ang "book now".'
+                : 'Opening it now. Pin your pickup and drop-off, check the fare, then say "book now".'),
       mood: IbowExpression.happy,
       links: links,
     );
