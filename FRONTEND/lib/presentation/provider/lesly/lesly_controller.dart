@@ -399,6 +399,13 @@ class LeslyController extends StateNotifier<LeslyState> {
 
     await _say(reply.text);
     for (final action in autoRun) {
+      if (action.confirmOnScreen) {
+        // The summary opens underneath: step aside so its buttons can be
+        // tapped. Not awaited, it only completes once the customer answers it.
+        await close();
+        unawaited(_handOver(action));
+        return;
+      }
       await _run(action, announce: false);
     }
 
@@ -426,6 +433,21 @@ class LeslyController extends StateNotifier<LeslyState> {
       );
     }
     _scheduleAutoClose();
+  }
+
+  /// Runs an action that continues on the screen itself, with the panel closed.
+  /// Lesly only comes back if it fails.
+  Future<void> _handOver(AgentAction action) async {
+    try {
+      await action.execute();
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(panelOpen: true);
+      await _say(
+        'Sorry, that did not work: ${ApiErrorMapper.message(e, fallbackEn: 'please try again.')}',
+      );
+      _scheduleAutoClose();
+    }
   }
 
   /// Tapping a pending action button counts as "yes".
