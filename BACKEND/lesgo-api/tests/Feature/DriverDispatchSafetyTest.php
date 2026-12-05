@@ -244,7 +244,6 @@ class DriverDispatchSafetyTest extends TestCase
 
     public function test_stale_cleanup_only_cancels_orders_that_are_still_dispatchable(): void
     {
-        Event::fake([OrderStatusUpdated::class]);
         $staleCashOrder = Order::factory()->create([
             'created_at' => now()->subHour(),
         ]);
@@ -257,6 +256,8 @@ class DriverDispatchSafetyTest extends TestCase
             'meta' => ['manual_assignment' => true],
             'created_at' => now()->subHour(),
         ]);
+        // Faked after the fixtures: creating an order announces it too.
+        Event::fake([OrderStatusUpdated::class]);
 
         (new AutoCancelStaleOrdersJob)->handle();
 

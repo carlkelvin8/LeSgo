@@ -8,13 +8,12 @@ use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
-use Illuminate\Queue\SerializesModels;
 
-class OrderDriverAssigned implements ShouldBroadcast
+class OrderDriverAssigned implements ShouldBroadcastNow
 {
-    use Dispatchable, InteractsWithSockets, SerializesModels;
+    use Dispatchable, InteractsWithSockets;
 
     public function __construct(
         public Order $order,
@@ -60,10 +59,5 @@ class OrderDriverAssigned implements ShouldBroadcast
             'assigned_at' => now()->toISOString(),
             'timestamp' => now()->toISOString(),
         ];
-    }
-
-    public function broadcastQueue(): string
-    {
-        return 'realtime';
     }
 }

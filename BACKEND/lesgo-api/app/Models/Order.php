@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Observers\OrderRealtimeObserver;
 use App\Services\MediaStorageService;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+#[ObservedBy(OrderRealtimeObserver::class)]
 class Order extends Model
 {
     use HasFactory;
@@ -109,6 +112,7 @@ class Order extends Model
 
         'meta' => 'array',
         'proof_images' => 'array',
+        'status_version' => 'integer',
     ];
 
     // ── Query scopes ─────────────────────────────────────────────────────────

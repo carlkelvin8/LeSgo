@@ -29,6 +29,7 @@ use App\Services\RiderCommissionService;
 use App\Services\VoucherService;
 use App\Services\WalletService;
 use App\Services\WalletValidationService;
+use App\Support\Realtime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1145,11 +1146,11 @@ class OrderController extends Controller
                 $etaMinutes = ($distanceKm / $avgSpeedKmh) * 60;
             }
 
-            broadcast(new OrderDriverAssigned(
+            Realtime::afterCommit($order->getConnection(), fn () => event(new OrderDriverAssigned(
                 $order,
                 $driver,
                 $etaMinutes ? round($etaMinutes) : null
-            ));
+            )));
         }
 
         // Queue driver-assigned notification when a driver accepts
