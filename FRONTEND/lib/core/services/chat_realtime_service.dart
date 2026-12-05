@@ -127,8 +127,11 @@ class ChatRealtimeService {
     _timer?.cancel();
     _timer = null;
 
+    // The connection is shared with order updates: closing a chat only drops
+    // the chat handler (the conversation channel was released already).
     _webSocket.removeHandler(_webSocketHandler);
-    await _webSocket.disconnect();
+    // The next account may be a different one.
+    _userId = null;
 
     final connectionId = _connectionId;
     _connectionId = null;
