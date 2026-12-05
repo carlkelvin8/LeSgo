@@ -73,6 +73,14 @@ class ChatWebSocketService {
 
   bool get isConnected => _connected;
 
+  /// Connected, and the server accepted every channel we need.
+  bool get isLive =>
+      _connected &&
+      _wanted.isNotEmpty &&
+      _wanted.keys.every(
+        (name) => _joined[name]?.state == ChannelState.subscribed,
+      );
+
   void addHandler(ChatWebSocketEventHandler handler) => _handlers.add(handler);
 
   void removeHandler(ChatWebSocketEventHandler handler) =>
@@ -157,7 +165,11 @@ class ChatWebSocketService {
   }
 
   void _onEstablished() {
-    if (_userId == null) return;
+    if (_userId == null) {
+      // A retry that was pending at sign-out reconnected: close it again.
+      _quietly(() => _client?.disconnect());
+      return;
+    }
     _connected = true;
     // The client rejoins the channels it already has; this adds the others.
     _joinWanted();

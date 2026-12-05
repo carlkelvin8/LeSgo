@@ -98,6 +98,7 @@ void main() {
     await until(() => changes.any((c) => c.everything));
 
     changes.clear();
+    sync.pause();
     await sync.resume();
     await until(() => changes.any((c) => c.everything));
   });

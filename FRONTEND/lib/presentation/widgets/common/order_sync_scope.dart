@@ -42,7 +42,16 @@ class _OrderSyncScopeState extends ConsumerState<OrderSyncScope>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_sync.resume());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(_sync.resume());
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        _sync.pause();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
   }
 
   @override

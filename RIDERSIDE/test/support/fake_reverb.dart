@@ -17,6 +17,7 @@ class FakeReverb {
 
   int get port => _server.port;
   int get connections => _sockets;
+  int openSockets = 0;
 
   Map<String, dynamic> get config => {
     'enabled': true,
@@ -47,7 +48,8 @@ class FakeReverb {
     final socket = await WebSocketTransformer.upgrade(request);
     _socket = socket;
     final id = ++_sockets;
-    socket.listen((raw) {
+    openSockets++;
+    socket.listen(onDone: () => openSockets--, (raw) {
       final message = jsonDecode(raw as String) as Map<String, dynamic>;
       final channel = (message['data'] as Map?)?['channel'] as String?;
       if (message['event'] == 'pusher:subscribe' && channel != null) {

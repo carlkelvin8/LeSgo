@@ -64,6 +64,8 @@ class OrderSyncController {
     this.debounce = const Duration(milliseconds: 150),
     this.firstRetry = const Duration(seconds: 5),
     this.maxRetry = const Duration(seconds: 60),
+    this.healthCheck = const Duration(seconds: 30),
+    this.maxHealthCheck = const Duration(minutes: 5),
   });
 
   static const _orderEvents = {
@@ -80,10 +82,17 @@ class OrderSyncController {
   final Duration firstRetry;
   final Duration maxRetry;
 
+  /// How often to look for channels the server refused or dropped; doubles
+  /// while they stay refused.
+  final Duration healthCheck;
+  final Duration maxHealthCheck;
+
   RealtimeAccount? _account;
   Timer? _flushTimer;
   Timer? _retryTimer;
   Duration? _retryDelay;
+  Timer? _healthTimer;
+  bool _paused = false;
   final Set<int> _pending = {};
   bool _pendingFinished = false;
 
@@ -106,6 +115,8 @@ class OrderSyncController {
     _flushTimer = null;
     _retryTimer?.cancel();
     _retryDelay = null;
+    _healthTimer?.cancel();
+    _paused = false;
     _pending.clear();
     _pendingFinished = false;
     socket.removeHandler(_onEvent);
@@ -113,10 +124,19 @@ class OrderSyncController {
     await socket.disconnect();
   }
 
-  /// Back in the foreground: repair the connection and catch up.
+  /// Gone to the background: stop retrying until [resume].
+  void pause() {
+    if (_account == null) return;
+    _paused = true;
+    _retryTimer?.cancel();
+    _healthTimer?.cancel();
+  }
+
+  /// Back from the background: repair the connection and catch up.
   Future<void> resume() async {
     final account = _account;
-    if (account == null) return;
+    if (account == null || !_paused) return;
+    _paused = false;
     onChange(const OrderChange(everything: true));
     await socket.refresh();
     await _connect(account);
@@ -125,18 +145,41 @@ class OrderSyncController {
   Future<void> _connect(RealtimeAccount account) async {
     _retryTimer?.cancel();
     final connected = await socket.connect(userId: account.userId);
-    if (_account != account) return;
+    if (_account != account || _paused) return;
 
     if (connected) {
       // A connection that needed retries has a gap behind it.
       if (_retryDelay != null) onChange(const OrderChange(everything: true));
       _retryDelay = null;
+      _watchHealth(account, healthCheck);
       return;
     }
 
     final delay = _retryDelay == null ? firstRetry : _retryDelay! * 2;
     _retryDelay = delay > maxRetry ? maxRetry : delay;
     _retryTimer = Timer(_retryDelay!, () => unawaited(_connect(account)));
+  }
+
+  /// A channel can be refused (expired token) while the connection stays up,
+  /// and nothing else retries it.
+  void _watchHealth(RealtimeAccount account, Duration delay) {
+    _healthTimer?.cancel();
+    _healthTimer = Timer(delay, () async {
+      var next = healthCheck;
+      // A lost connection is the client's to repair; it resyncs afterwards.
+      if (socket.isConnected && !socket.isLive) {
+        await socket.refresh();
+        await Future<void>.delayed(socket.resyncDelay);
+        if (_account != account || _paused) return;
+        if (socket.isLive) {
+          onChange(const OrderChange(everything: true));
+        } else {
+          final doubled = delay * 2;
+          next = doubled > maxHealthCheck ? maxHealthCheck : doubled;
+        }
+      }
+      _watchHealth(account, next);
+    });
   }
 
   void _onEvent(String eventName, Map<String, dynamic> payload) {
