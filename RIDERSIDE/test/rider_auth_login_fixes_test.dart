@@ -80,6 +80,7 @@ void main() {
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
+    SecureStorageService.resetCache();
     SharedPreferences.setMockInitialValues({});
     RememberMeService.resetForTests();
     await RememberMeService.init();

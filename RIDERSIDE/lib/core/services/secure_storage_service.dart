@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -6,7 +7,7 @@ import '../utils/app_logger.dart';
 /// Secure storage service using Flutter Secure Storage
 /// Provides encrypted storage for sensitive data like tokens
 class SecureStorageService {
-  static const FlutterSecureStorage _storage = FlutterSecureStorage(
+  static final _RememberingStorage _storage = _RememberingStorage(const FlutterSecureStorage(
     aOptions: AndroidOptions(
       encryptedSharedPreferences: true,
       resetOnError: true,
@@ -15,7 +16,11 @@ class SecureStorageService {
       accessibility: KeychainAccessibility.first_unlock,
       synchronizable: false,
     ),
-  );
+  ));
+
+  /// For tests that change the store behind this class.
+  @visibleForTesting
+  static void resetCache() => _storage.forget();
 
   // Keys
   static const String _tokenKey = 'auth_token';
@@ -242,3 +247,45 @@ class SecureStorageService {
   }
 }
 
+/// Reading the encrypted store takes tens to hundreds of milliseconds on
+/// Android and every request needs several values from it, so a value is kept
+/// in memory until the next change. All changes go through this class.
+class _RememberingStorage {
+  _RememberingStorage(this._store);
+
+  final FlutterSecureStorage _store;
+  final _values = <String, String>{};
+  int _changes = 0;
+
+  Future<String?> read({required String key}) async {
+    final remembered = _values[key];
+    if (remembered != null) return remembered;
+    final before = _changes;
+    final value = await _store.read(key: key);
+    // A missing value is asked for again; one overtaken by a change is stale.
+    if (value != null && before == _changes) _values[key] = value;
+    return value;
+  }
+
+  Future<void> write({required String key, required String value}) =>
+      _change(() => _store.write(key: key, value: value));
+
+  Future<void> delete({required String key}) =>
+      _change(() => _store.delete(key: key));
+
+  Future<void> deleteAll() => _change(_store.deleteAll);
+
+  Future<void> _change(Future<void> Function() change) async {
+    forget();
+    try {
+      await change();
+    } finally {
+      forget();
+    }
+  }
+
+  void forget() {
+    _changes++;
+    _values.clear();
+  }
+}

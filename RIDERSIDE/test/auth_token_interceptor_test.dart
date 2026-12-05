@@ -50,6 +50,7 @@ void main() {
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    SecureStorageService.resetCache();
   });
 
   test(
