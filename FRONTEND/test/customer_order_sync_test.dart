@@ -211,6 +211,20 @@ void main() {
     },
   );
 
+  test('while updates are live the driver search barely polls', () async {
+    final finding = DriverFindingNotifier(
+      pollInterval: const Duration(milliseconds: 20),
+      isLive: () => true,
+    );
+    addTearDown(finding.dispose);
+
+    // The whole search window still passes before it gives up.
+    await finding.startFindingDriver('5', 'lesgo');
+
+    expect(finding.debugState.error, contains('No driver available'));
+    expect(singleRequests, lessThanOrEqualTo(3));
+  });
+
   test('history updates in place and keeps pages already loaded', () async {
     final history = OrderHistoryNotifier();
     addTearDown(history.dispose);

@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/api_service.dart';
+import '../../../../core/services/chat_websocket_service.dart';
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/services/rider_active_order_cache.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/booking_workflow.dart';
+import '../../../../core/utils/fallback_gate.dart';
 import '../../../../domain/models/rider_order.dart';
 import '../../auth/rider_auth_provider.dart';
 import 'rider_duty_provider.dart';
@@ -33,6 +35,7 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
   final Ref _ref;
   Timer? _autoRefreshTimer;
+  final _fallback = FallbackGate();
   Set<int> _knownAvailableOrderIds = {};
   String? _lastActiveStatus;
   bool _isDisposed = false;
@@ -76,7 +79,9 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
     _autoRefreshTimer = Timer(interval, () {
       if (_isDisposed || !_ref.read(riderDutyProvider)) return;
-      loadOrders(silent: true);
+      if (_fallback.due(live: ChatWebSocketService.instance.isLive)) {
+        loadOrders(silent: true);
+      }
       _scheduleNextRefresh();
     });
   }

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../data/data_source/dto/order/order_dto.dart';
 import '../../../../core/di/injection.dart';
+import '../../../../core/services/chat_websocket_service.dart';
+import '../../../../core/utils/fallback_gate.dart';
 import '../../../../core/utils/api_error_mapper.dart';
 import '../../../../core/utils/driver_display_utils.dart';
 
@@ -103,6 +105,12 @@ class DriverFindingRules {
 class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
   final OrderRemoteDataSource _orderDataSource;
   final Duration _pollInterval;
+  final bool Function() _isLive;
+  final _fallback = FallbackGate(whileLive: const Duration(seconds: 15));
+
+  static bool _socketIsLive() =>
+      getIt.isRegistered<ChatWebSocketService>() &&
+      getIt<ChatWebSocketService>().isLive;
 
   /// Bumped on every start/cancel/reset; a poll loop only keeps writing state
   /// while its own token is still current.
@@ -116,8 +124,10 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
   DriverFindingNotifier({
     OrderRemoteDataSource? orderDataSource,
     Duration pollInterval = const Duration(seconds: 3),
+    bool Function()? isLive,
   })  : _orderDataSource = orderDataSource ?? getIt<OrderRemoteDataSource>(),
         _pollInterval = pollInterval,
+        _isLive = isLive ?? _socketIsLive,
         super(DriverFindingState());
 
   bool _isCurrent(int token) => mounted && token == _pollToken;
@@ -237,7 +247,10 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
       final timedOut = await _nextCheck();
       if (!_isCurrent(token)) return;
       // Early checks must not shorten how long the search lasts.
-      if (timedOut) attempts++;
+      if (timedOut) {
+        attempts++;
+        if (!_fallback.due(live: _isLive())) continue;
+      }
 
       try {
         final orderResponse =

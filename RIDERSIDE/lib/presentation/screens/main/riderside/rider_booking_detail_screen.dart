@@ -58,6 +58,9 @@ class _RiderBookingDetailScreenState
   Duration get autoRefreshInterval => kScreenAutoRefreshInterval;
 
   @override
+  bool get coveredByLiveUpdates => true;
+
+  @override
   void onAutoRefresh() {
     // Order list polling is handled by riderOrdersProvider when on duty.
     _fetchLatestStatus();

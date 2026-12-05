@@ -42,6 +42,9 @@ class _MerchantOrderDetailScreenState
   Duration get autoRefreshInterval => kScreenAutoRefreshInterval;
 
   @override
+  bool get coveredByLiveUpdates => true;
+
+  @override
   void onAutoRefresh() {
     ref.invalidate(merchantOrderDetailProvider(widget.order.id));
     ref.invalidate(merchantMenuProvider);

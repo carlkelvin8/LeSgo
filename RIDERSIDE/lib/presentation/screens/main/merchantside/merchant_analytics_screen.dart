@@ -28,6 +28,9 @@ class _MerchantAnalyticsScreenState extends ConsumerState<MerchantAnalyticsScree
   Duration get autoRefreshInterval => kScreenAutoRefreshInterval;
 
   @override
+  bool get coveredByLiveUpdates => true;
+
+  @override
   void onAutoRefresh() {
     ref.invalidate(merchantOrdersProvider);
   }

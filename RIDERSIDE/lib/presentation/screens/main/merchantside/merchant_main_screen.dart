@@ -41,6 +41,10 @@ class _MerchantMainScreenState extends ConsumerState<MerchantMainScreen>
   Duration get autoRefreshInterval => kScreenAutoRefreshInterval;
 
   @override
+  bool get coveredByLiveUpdates =>
+      ref.read(merchantNavProvider) == MerchantNavType.orders;
+
+  @override
   void onAutoRefresh() {
     if (ref.read(riderAuthProvider).user?.isRegistrationRestricted != false) return;
     final currentTab = ref.read(merchantNavProvider);

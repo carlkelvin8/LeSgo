@@ -7,6 +7,7 @@ import '../constants/polling_intervals.dart';
 import '../di/injection.dart';
 import '../di/local_storage_service.dart';
 import '../network/dio_client.dart';
+import '../utils/fallback_gate.dart';
 import '../utils/order_status_utils.dart';
 import '../../data/data_source/order_remote_datasource.dart';
 import '../../data/data_source/realtime_remote_datasource.dart';
@@ -85,12 +86,10 @@ class WebSocketService {
 
     await _ensureReverb(orderId);
 
-    final pollInterval = _reverb.isConnected
-        ? const Duration(seconds: 45)
-        : PollingIntervals.liveTracking;
-
-    _pollTimers[orderId] = Timer.periodic(pollInterval, (_) {
-      _pollOrder(orderId);
+    // Slower while events arrive; back to full pace as soon as they stop.
+    final fallback = FallbackGate(whileLive: const Duration(seconds: 45));
+    _pollTimers[orderId] = Timer.periodic(PollingIntervals.liveTracking, (_) {
+      if (fallback.due(live: _reverb.isLive)) _pollOrder(orderId);
     });
 
     await _pollOrder(orderId);

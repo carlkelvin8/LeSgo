@@ -4,9 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 import '../constants/polling_intervals.dart';
+import '../di/injection.dart';
+import '../utils/fallback_gate.dart';
 import '../utils/order_status_utils.dart';
 import '../../data/data_source/dto/order/order_dto.dart';
 import '../../data/data_source/order_remote_datasource.dart';
+import 'chat_websocket_service.dart';
 
 enum OrderPollTier {
   waiting,
@@ -33,7 +36,16 @@ class OrderPollingService {
   final OrderRemoteDataSource _orderRemoteDataSource;
   final Map<int, _OrderPollEntry> _entries = {};
 
-  OrderPollingService(this._orderRemoteDataSource);
+  final bool Function() _isLive;
+
+  OrderPollingService(
+    this._orderRemoteDataSource, {
+    @ignoreParam bool Function()? isLive,
+  }) : _isLive = isLive ?? _socketIsLive;
+
+  static bool _socketIsLive() =>
+      getIt.isRegistered<ChatWebSocketService>() &&
+      getIt<ChatWebSocketService>().isLive;
 
   /// Returns a cancel function. Call it in [State.dispose].
   VoidCallback watchOrder(
@@ -43,7 +55,7 @@ class OrderPollingService {
   }) {
     final entry = _entries.putIfAbsent(
       orderId,
-      () => _OrderPollEntry(orderId, _orderRemoteDataSource),
+      () => _OrderPollEntry(orderId, _orderRemoteDataSource, _isLive),
     );
 
     entry.refCount++;
@@ -78,7 +90,14 @@ class OrderPollingService {
 }
 
 class _OrderPollEntry {
-  _OrderPollEntry(this.orderId, this._orderRemoteDataSource);
+  _OrderPollEntry(this.orderId, this._orderRemoteDataSource, this._isLive);
+
+  final bool Function() _isLive;
+  final _fallback = FallbackGate();
+
+  void _tick() {
+    if (_fallback.due(live: _isLive())) unawaited(_poll());
+  }
 
   final int orderId;
   final OrderRemoteDataSource _orderRemoteDataSource;
@@ -101,7 +120,7 @@ class _OrderPollEntry {
       : PollingIntervals.orderStatus;
 
   void ensureRunning() {
-    _timer ??= Timer.periodic(_interval, (_) => _poll());
+    _timer ??= Timer.periodic(_interval, (_) => _tick());
     unawaited(_poll());
   }
 
@@ -116,7 +135,7 @@ class _OrderPollEntry {
 
   void _restartTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(_interval, (_) => _poll());
+    _timer = Timer.periodic(_interval, (_) => _tick());
   }
 
   Future<void> _poll() async {

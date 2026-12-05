@@ -1,3 +1,5 @@
+import '../../core/services/chat_websocket_service.dart';
+import '../../core/utils/fallback_gate.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,6 +12,12 @@ mixin AutoRefreshMixin<T extends StatefulWidget> on State<T>, WidgetsBindingObse
 
   void onAutoRefresh();
 
+  /// True when live order updates already keep this screen current, so the
+  /// timer is only a slow safety net while they work.
+  bool get coveredByLiveUpdates => false;
+
+  final _fallback = FallbackGate();
+
   @override
   void initState() {
     super.initState();
@@ -21,7 +29,12 @@ mixin AutoRefreshMixin<T extends StatefulWidget> on State<T>, WidgetsBindingObse
     if (_isPaused) return;
     _autoRefreshTimer?.cancel();
     _autoRefreshTimer = Timer.periodic(autoRefreshInterval, (_) {
-      if (mounted) onAutoRefresh();
+      if (!mounted) return;
+      if (coveredByLiveUpdates &&
+          !_fallback.due(live: ChatWebSocketService.instance.isLive)) {
+        return;
+      }
+      onAutoRefresh();
     });
   }
 
