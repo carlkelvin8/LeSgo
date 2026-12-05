@@ -22,6 +22,8 @@ class _LesrideScreenState extends ConsumerState<LesrideScreen> {
   /// Lets Lesly press Book when the customer says "book now".
   late final LeslyBookingTarget _leslyTarget = LeslyBookingTarget(
     service: 'LesRide',
+    // handleBook shows the booking summary first.
+    confirmOnScreen: true,
     book: () async {
       if (mounted) await ref.read(lesrideProvider.notifier).handleBook(context);
     },

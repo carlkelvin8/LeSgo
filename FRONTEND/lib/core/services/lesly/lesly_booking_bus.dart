@@ -11,6 +11,7 @@ class LeslyBookingTarget {
     required this.service,
     required this.book,
     this.readiness,
+    this.confirmOnScreen = false,
   });
 
   /// Customer-facing service name, e.g. "LesRide".
@@ -22,6 +23,10 @@ class LeslyBookingTarget {
   /// Null when the screen can be booked; otherwise what is still missing,
   /// e.g. "Pin your drop-off first."
   final String? Function()? readiness;
+
+  /// True when [book] opens a summary that the customer still has to confirm
+  /// with a tap, so nothing is booked yet when Lesly presses Book.
+  final bool confirmOnScreen;
 }
 
 class LeslyBookingBus {

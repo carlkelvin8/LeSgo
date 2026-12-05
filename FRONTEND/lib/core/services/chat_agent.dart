@@ -34,10 +34,14 @@ class AgentAction {
     required this.detail,
     required Future<String> Function() run,
     this.autoRun = false,
+    this.confirmOnScreen = false,
   }) : _run = run;
 
   /// Run straight away: the customer explicitly asked for exactly this.
   final bool autoRun;
+
+  /// Running it only opens a summary; the customer confirms there with a tap.
+  final bool confirmOnScreen;
 
   final String id;
   final AgentActionKind kind;
@@ -480,8 +484,14 @@ class ChatAgentTools {
           ? 'I-book ang ${target.service} gamit ang detalye sa screen.'
           : 'Book this ${target.service} with the details on screen.',
       autoRun: true,
+      confirmOnScreen: target.confirmOnScreen,
       run: () async {
         await target.book();
+        if (target.confirmOnScreen) {
+          return filipino
+              ? 'Sundan ang ${target.service} screen para sa susunod na hakbang.'
+              : 'Follow the ${target.service} screen for the next step.';
+        }
         return filipino
             ? 'Bino-book na ang ${target.service} mo. Sundan ang screen para sa bayad o paghahanap ng rider.'
             : 'Booking your ${target.service} now. Follow the screen for payment or rider search.';
@@ -833,7 +843,11 @@ class ChatAgent {
       );
     }
     return AgentReply(
-      fil ? 'Bino-book ko na.' : 'Booking it now.',
+      action.confirmOnScreen
+          ? (fil
+                ? 'Binubuksan ko ang booking summary. I-tap ang Book doon para ituloy.'
+                : 'Opening your booking summary. Tap Book there to place it.')
+          : (fil ? 'Bino-book ko na.' : 'Booking it now.'),
       mood: IbowExpression.happy,
       actions: [action],
     );
