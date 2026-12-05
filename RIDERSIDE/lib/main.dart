@@ -19,6 +19,7 @@ import 'core/services/secure_storage_service.dart';
 import 'presentation/widgets/common/force_update_dialog.dart';
 import 'presentation/widgets/common/offline_banner.dart';
 import 'presentation/provider/theme_provider.dart';
+import 'presentation/widgets/global/order_sync_scope.dart';
 
 bool _bootstrapCompleted = false;
 
@@ -87,25 +88,27 @@ class _LesgoAppState extends State<LesgoApp> {
           initialRoute: AuthRoutes.startup,
           onGenerateRoute: AppRouter.onGenerateRoute,
           builder: (context, child) {
-            return AppLangScope(
-              lang: lang,
-              // Tapping outside a text field closes the keyboard (app-wide).
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () {
-                  final focus = FocusManager.instance.primaryFocus;
-                  if (focus != null && focus.hasFocus) focus.unfocus();
-                },
-                child: Stack(
-                children: [
-                  if (child != null) child,
-                  const Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: OfflineBanner(),
+            return OrderSyncScope(
+              child: AppLangScope(
+                lang: lang,
+                // Tapping outside a text field closes the keyboard (app-wide).
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    final focus = FocusManager.instance.primaryFocus;
+                    if (focus != null && focus.hasFocus) focus.unfocus();
+                  },
+                  child: Stack(
+                    children: [
+                      if (child != null) child,
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: OfflineBanner(),
+                      ),
+                    ],
                   ),
-                ],
                 ),
               ),
             );
