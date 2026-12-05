@@ -7,6 +7,7 @@ import '../../../../core/services/chat_agent.dart';
 import '../../../../core/services/gemini_customer_service.dart';
 import '../../../../core/utils/api_error_mapper.dart';
 import '../../../../domain/entities/support/ibow_expression.dart';
+import '../orders/active_orders_provider.dart';
 
 class CustomerServiceMessage {
   final String id;
@@ -80,12 +81,14 @@ const _welcomeMessage =
 
 class CustomerServiceChatNotifier
     extends StateNotifier<CustomerServiceChatState> {
-  CustomerServiceChatNotifier(this._service)
-    : super(const CustomerServiceChatState()) {
+  CustomerServiceChatNotifier(this._service, {void Function()? onOrdersChanged})
+    : _onOrdersChanged = onOrdersChanged,
+      super(const CustomerServiceChatState()) {
     _bootstrap();
   }
 
   final GeminiCustomerService _service;
+  final void Function()? _onOrdersChanged;
   final _uuid = const Uuid();
 
   void _bootstrap() {
@@ -204,6 +207,7 @@ class CustomerServiceChatNotifier
     _setStatus(messageId, action.id, AgentActionStatus.running);
     try {
       final done = await action.execute();
+      if (action.changesOrders) _onOrdersChanged?.call();
       _setStatus(messageId, action.id, AgentActionStatus.done);
       _say(done, IbowExpression.love);
     } catch (e) {
@@ -237,5 +241,8 @@ final customerServiceChatProvider =
       CustomerServiceChatState
     >((ref) {
       ref.watch(userSessionEpochProvider);
-      return CustomerServiceChatNotifier(getIt<GeminiCustomerService>());
+      return CustomerServiceChatNotifier(
+        getIt<GeminiCustomerService>(),
+        onOrdersChanged: () => ref.read(activeOrdersProvider.notifier).loadActiveOrders(),
+      );
     });

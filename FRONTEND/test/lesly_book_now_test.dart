@@ -6,6 +6,7 @@ import 'package:lesgo/core/services/gemini_customer_service.dart';
 import 'package:lesgo/core/services/lesly/lesly_booking_bus.dart';
 import 'package:lesgo/core/services/lesly/lesly_voice.dart';
 import 'package:lesgo/presentation/provider/lesly/lesly_controller.dart';
+import 'package:lesgo/presentation/provider/main/support/customer_service_chat_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Voice extends LeslyVoice {
@@ -161,5 +162,27 @@ void main() {
       expect(await refreshesAfterYes(action(AgentActionKind.cancelOrder, fails: true)), 0);
       expect(await refreshesAfterYes(action(AgentActionKind.report)), 0);
     });
+  });
+
+  test('the Home banner is also refreshed after a cancel from the Lesly chat', () async {
+    var refreshes = 0;
+    final chat = CustomerServiceChatNotifier(
+      GeminiCustomerService(agent: ChatAgent(ChatAgentTools(bookingBus: bus))),
+      onOrdersChanged: () => refreshes++,
+    );
+    addTearDown(chat.dispose);
+
+    await chat.runAction(
+      'm1',
+      AgentAction(
+        id: 'cancel-7',
+        kind: AgentActionKind.cancelOrder,
+        label: 'Yes',
+        detail: 'Cancel?',
+        run: () async => 'Done.',
+      ),
+    );
+
+    expect(refreshes, 1);
   });
 }
