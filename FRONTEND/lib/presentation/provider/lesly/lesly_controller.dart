@@ -12,6 +12,7 @@ import '../../../core/services/lesly/lesly_voice.dart';
 import '../../../core/services/lesly/lesly_wake_word.dart';
 import '../../../core/utils/api_error_mapper.dart';
 import '../../../core/utils/app_localization.dart';
+import '../main/orders/active_orders_provider.dart';
 
 enum LeslyPhase {
   /// Panel closed; maybe listening for "Lesly" in the background.
@@ -101,7 +102,9 @@ class LeslyController extends StateNotifier<LeslyState> {
     LeslyVoice? voice,
     bool Function()? isFilipino,
     void Function(String route)? openRoute,
-  }) : _agent = agent ?? getIt<GeminiCustomerService>(),
+    void Function()? onOrdersChanged,
+  }) : _onOrdersChanged = onOrdersChanged,
+       _agent = agent ?? getIt<GeminiCustomerService>(),
        _voice = voice ?? LeslyVoice(),
        _isFilipino = isFilipino ?? (() => false),
        _openRoute = openRoute ?? _defaultOpenRoute,
@@ -117,6 +120,7 @@ class LeslyController extends StateNotifier<LeslyState> {
   final LeslyVoice _voice;
   final bool Function() _isFilipino;
   final void Function(String route) _openRoute;
+  final void Function()? _onOrdersChanged;
 
   /// Lesly only runs on signed-in app screens, with the app in front.
   bool _allowed = false;
@@ -426,6 +430,7 @@ class LeslyController extends StateNotifier<LeslyState> {
     state = state.copyWith(phase: LeslyPhase.thinking);
     try {
       final done = await action.execute();
+      if (action.changesOrders) _onOrdersChanged?.call();
       if (announce) await _say(done);
     } catch (e) {
       await _say(
@@ -510,5 +515,7 @@ class LeslyController extends StateNotifier<LeslyState> {
 final leslyProvider = StateNotifierProvider<LeslyController, LeslyState>((ref) {
   return LeslyController(
     isFilipino: () => ref.read(appLanguageProvider) == AppLanguage.filipino,
+    // The Home banner only loads when Home is built; Lesly sits on top of it.
+    onOrdersChanged: () => ref.read(activeOrdersProvider.notifier).loadActiveOrders(),
   );
 });

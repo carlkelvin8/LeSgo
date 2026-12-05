@@ -53,6 +53,10 @@ class AgentAction {
   final String detail;
   final Future<String> Function() _run;
 
+  /// The customer's list of active orders is different once this has run.
+  bool get changesOrders =>
+      kind == AgentActionKind.cancelOrder || kind == AgentActionKind.reorder;
+
   /// Performs the action and returns a friendly confirmation. Throws on error.
   Future<String> execute() => _run();
 }

@@ -34,8 +34,9 @@ class _Voice extends LeslyVoice {
   Future<void> stopSpeaking() async {}
 }
 
-LeslyController _controller(_Voice voice) {
+LeslyController _controller(_Voice voice, {void Function()? onOrdersChanged}) {
   final controller = LeslyController(
+    onOrdersChanged: onOrdersChanged,
     agent: GeminiCustomerService(
       agent: ChatAgent(ChatAgentTools(bookingBus: LeslyBookingBus.instance)),
     ),
@@ -131,6 +132,34 @@ void main() {
 
       expect(booked, 1);
       expect(controller.state.panelOpen, isTrue);
+    });
+  });
+
+  group('the Home order banner', () {
+    AgentAction action(AgentActionKind kind, {bool fails = false}) => AgentAction(
+      id: kind.name,
+      kind: kind,
+      label: 'Yes',
+      detail: 'Do it?',
+      run: () async => fails ? throw Exception('Cancel failed') : 'Done.',
+    );
+
+    Future<int> refreshesAfterYes(AgentAction pending) async {
+      var refreshes = 0;
+      final controller = _controller(_Voice(), onOrdersChanged: () => refreshes++);
+      controller.state = controller.state.copyWith(panelOpen: true, pending: [pending]);
+      await controller.handle('yes');
+      return refreshes;
+    }
+
+    test('is refreshed after Lesly cancels or reorders', () async {
+      expect(await refreshesAfterYes(action(AgentActionKind.cancelOrder)), 1);
+      expect(await refreshesAfterYes(action(AgentActionKind.reorder)), 1);
+    });
+
+    test('is left alone when the cancel failed or nothing about orders changed', () async {
+      expect(await refreshesAfterYes(action(AgentActionKind.cancelOrder, fails: true)), 0);
+      expect(await refreshesAfterYes(action(AgentActionKind.report)), 0);
     });
   });
 }
