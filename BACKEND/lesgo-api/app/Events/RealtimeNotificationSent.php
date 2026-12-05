@@ -16,6 +16,9 @@ class RealtimeNotificationSent implements ShouldBroadcast
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
+    /** Queued: the worker must not run before the notification row is committed. */
+    public bool $afterCommit = true;
+
     public function __construct(
         public RealtimeNotification $notification,
         public User $user

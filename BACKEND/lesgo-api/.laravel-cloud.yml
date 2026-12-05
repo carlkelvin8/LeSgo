@@ -80,5 +80,5 @@ scaling:
 
 # Cron jobs
 schedule:
-  - command: "php artisan queue:work --stop-when-empty"
+  - command: "php artisan queue:work --queue=realtime,default --stop-when-empty"
     schedule: "* * * * *"
