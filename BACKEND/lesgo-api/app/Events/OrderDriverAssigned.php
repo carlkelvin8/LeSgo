@@ -42,15 +42,12 @@ class OrderDriverAssigned implements ShouldBroadcastNow
             'order' => [
                 'id' => $this->order->id,
                 'customer_id' => $this->order->customer_id,
-                'pickup_address' => $this->order->pickup_address,
-                'dropoff_address' => $this->order->dropoff_address,
                 'estimated_fare' => $this->order->estimated_fare,
                 'status' => $this->order->status,
             ],
             'driver' => [
                 'id' => $this->driver->id,
                 'name' => $this->driver->name,
-                'phone_number' => $this->driver->phone_number,
                 'profile_photo_url' => $this->driver->profile_photo_url,
                 'rating' => $this->driver->driverProfile?->rating,
                 'total_trips' => $this->driver->driverProfile?->total_trips,

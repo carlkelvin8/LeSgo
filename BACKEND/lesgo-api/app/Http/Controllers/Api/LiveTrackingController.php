@@ -48,6 +48,17 @@ class LiveTrackingController extends Controller
             return $this->error('Forbidden', 403);
         }
 
+        // A position is only published on a delivery this rider is working;
+        // otherwise it would reach another customer's live map. The ping itself
+        // is still recorded, so an app that is a step behind is not refused.
+        if (! empty($validated['order_id'])
+            && ! $driverProfile->orders()
+                ->whereKey($validated['order_id'])
+                ->whereIn('status', ['accepted', 'ready_for_pickup', 'driver_arrived_at_pickup', 'picked_up', 'in_progress'])
+                ->exists()) {
+            unset($validated['order_id']);
+        }
+
         // Create location record
         $location = DriverLocation::create([
             'driver_id' => $driverProfile->user_id,
