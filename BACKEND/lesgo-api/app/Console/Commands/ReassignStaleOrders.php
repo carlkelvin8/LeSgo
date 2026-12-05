@@ -58,17 +58,36 @@ class ReassignStaleOrders extends Command
             }
 
             try {
-                DB::transaction(function () use ($order) {
+                $reassigned = DB::transaction(function () use ($order, $cutoff) {
+                    // The list above was read without a lock: the rider may have
+                    // moved on since, so check again before taking the order away.
+                    $locked = Order::whereKey($order->id)
+                        ->where('status', 'accepted')
+                        ->where('driver_id', $order->driver_id)
+                        ->where('accepted_at', '<', $cutoff)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (! $locked) {
+                        return false;
+                    }
+
                     // Refund the driver's shipping fee hold
-                    OrderDriverWalletService::refundDriverOnCancel($order);
+                    OrderDriverWalletService::refundDriverOnCancel($locked);
 
                     // Reset order to pending so it appears in available orders again
-                    $order->update([
+                    $locked->update([
                         'status'      => 'pending',
                         'driver_id'   => null,
                         'accepted_at' => null,
                     ]);
+
+                    return true;
                 });
+
+                if (! $reassigned) {
+                    continue;
+                }
 
                 Log::info('Stale order reassigned', [
                     'order_id'   => $order->id,
