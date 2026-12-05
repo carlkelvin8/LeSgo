@@ -72,8 +72,10 @@ class RealtimeController extends Controller
     /**
      * Authorize private WebSocket channels (Laravel Reverb / Pusher protocol).
      */
-    public function broadcastAuth(Request $request): JsonResponse|\Illuminate\Http\Response
+    public function broadcastAuth(Request $request): mixed
     {
+        // The Reverb broadcaster answers with an array, which Laravel turns into
+        // JSON; a narrower return type turned every subscription into a 500.
         return Broadcast::auth($request);
     }
 

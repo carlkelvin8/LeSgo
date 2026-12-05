@@ -70,9 +70,9 @@ Broadcast::channel('orders.driver.{driverProfileId}', function ($user, $driverPr
     return (int) $user->driverProfile?->id === (int) $driverProfileId;
 });
 
+// The store's owner and its active staff.
 Broadcast::channel('orders.partner.{partnerId}', function ($user, $partnerId) {
-    return $user->isAdmin()
-        || ($user->isPartnerAdmin() && (int) $user->partner?->id === (int) $partnerId);
+    return $user->isAdmin() || $user->workingPartnerId() === (int) $partnerId;
 });
 
 Broadcast::channel('drivers.{driverProfileId}.location', function ($user, $driverProfileId) {
