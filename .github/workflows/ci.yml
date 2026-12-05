@@ -115,3 +115,21 @@ jobs:
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=ci\nkeyPassword=%s\n' "$RUNNER_TEMP/ci-throwaway.jks" "$pw" "$pw" > android/key.properties
       # Placeholder secrets: this only proves the minified/obfuscated release still compiles.
       - run: flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define-from-file=secrets.example.json
+
+  backend:
+    name: Backend API (tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: BACKEND/lesgo-api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, intl, gd, zip
+          coverage: none
+      - run: cp .env.example .env
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: php artisan key:generate
+      - run: php artisan test

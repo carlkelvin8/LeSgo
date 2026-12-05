@@ -30,8 +30,8 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1">Role</label>
                 <select aria-label="Role" name="role" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:border-blue-500 outline-none">
                     <option value="">Select Role</option>
-                    @foreach(['customer', 'driver', 'partner', 'partner_admin', 'admin'] as $role)
-                        <option value="{{ $role }}" {{ old('role') === $role ? 'selected' : '' }}>{{ ucfirst($role) }}</option>
+                    @foreach(['customer', 'driver', 'partner_admin', 'admin'] as $role)
+                        <option value="{{ $role }}" {{ old('role', request('role')) === $role ? 'selected' : '' }}>{{ \App\Models\User::ROLE_LABELS[$role] }}</option>
                     @endforeach
                 </select>
             </div>

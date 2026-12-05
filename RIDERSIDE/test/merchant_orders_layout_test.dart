@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -229,7 +230,8 @@ void main() {
       find.byKey(const ValueKey('queue-preview')),
       matchesGoldenFile('goldens/merchant_orders_tablet_dark.png'),
     );
-  });
+    // The pictures were drawn on macOS; Linux renders text a few pixels apart.
+  }, skip: !Platform.isMacOS);
   testWidgets('merchant orders visual preview', tags: ['golden'], (tester) async {
     await mount(tester, size: const Size(430, 1150));
     await tester.pumpAndSettle();
@@ -237,5 +239,6 @@ void main() {
       find.byKey(const ValueKey('queue-preview')),
       matchesGoldenFile('goldens/merchant_orders.png'),
     );
-  });
+    // The pictures were drawn on macOS; Linux renders text a few pixels apart.
+  }, skip: !Platform.isMacOS);
 }

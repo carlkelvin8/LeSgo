@@ -28,11 +28,16 @@ class DocumentVerificationController extends Controller
             $query->where('document_type', $request->document_type);
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
-        $verifications = $query->latest('submitted_at')->orderByDesc('id')->paginate(20)->withQueryString();
+        $request->status === 'unresolved'
+            ? $query->oldest('submitted_at')->orderBy('id')
+            : $query->latest('submitted_at')->orderByDesc('id');
+        $verifications = $query->paginate(20)->withQueryString();
 
         $documentTypes = collect(['drivers_license', 'national_id', 'passport', 'vehicle_registration', 'other'])
             ->merge(DocumentVerification::query()->whereNotNull('document_type')->distinct()->pluck('document_type'))

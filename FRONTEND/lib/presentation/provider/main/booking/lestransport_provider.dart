@@ -145,6 +145,16 @@ class LestransportNotifier extends StateNotifier<LestransportState> {
 
     try {
       final amount = state.totalOrder;
+      if (!await ensurePaymentMethodAllowed(
+        _ref,
+        paymentMethod: state.paymentMethod,
+        context: context,
+      )) {
+        state = state.copyWith(isLoading: false);
+        return false;
+      }
+      if (!context.mounted) return false;
+
       final walletOk = await validateWalletBalanceForOrder(
         _ref,
         amount: amount,

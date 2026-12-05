@@ -19,6 +19,14 @@ class HeroBanner extends StatelessWidget {
     this.onBookNowPressed,
   });
 
+  /// The height the banner needs at this width and text size.
+  static double heightFor(BuildContext context, double width) {
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    return (width * .58).clamp(210.0, 284.0) +
+        (textScale - 1).clamp(0.0, 2.0) * 132 +
+        (width < 330 ? 14 : 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSvg = backgroundImagePath.toLowerCase().endsWith('.svg');
@@ -70,98 +78,91 @@ class HeroBanner extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Padding(
                 padding: const EdgeInsets.all(18),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: wideCopy
+                // Very large text on a small phone shrinks to fit instead of
+                // spilling out of the banner. Normal sizes are untouched.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: wideCopy
                         ? (constraints.maxWidth - 36).clamp(0.0, 480.0)
                         : (constraints.maxWidth * .62).clamp(0.0, 340.0),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (greeting != null) ...[
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (greeting != null) ...[
+                          Text(
+                            greeting,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFE2CFFC),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                        ],
                         Text(
-                          greeting,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          title,
                           style: const TextStyle(
-                            color: Color(0xFFE2CFFC),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                      ],
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          height: 1.12,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          color: Color(0xFFF1E5FA),
-                          fontSize: 13,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: onBookNowPressed,
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                        iconAlignment: IconAlignment.end,
-                        label: const Text('Book now'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF5F2D82),
-                          minimumSize: const Size(0, 48),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          textStyle: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
                             fontWeight: FontWeight.w800,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            height: 1.12,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 6),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            color: Color(0xFFF1E5FA),
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: onBookNowPressed,
+                          icon: const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 17,
+                          ),
+                          iconAlignment: IconAlignment.end,
+                          label: const Text('Book now'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF5F2D82),
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ],
         );
-
-        // The banner fills whatever box its parent gives it (HomeHeroSection supplies a
-        // SizedBox). If a parent leaves the height unbounded (e.g. inside a scroll view),
-        // StackFit.expand would receive an infinite height and fail layout, so fall back
-        // to the same height the home section computes.
-        if (constraints.hasBoundedHeight) return banner;
-        return SizedBox(
-          height: heightFor(constraints.maxWidth, textScale),
-          child: banner,
-        );
+        // A parent that sets no height (a plain column) gets the banner's own.
+        return constraints.hasBoundedHeight
+            ? banner
+            : SizedBox(
+                height: heightFor(context, constraints.maxWidth),
+                child: banner,
+              );
       },
     );
-  }
-
-  /// Default banner height for a given width and text scale (shared with the home carousel).
-  static double heightFor(double width, double textScale) {
-    final compact = width < 330;
-    // Copy wraps onto more lines on narrow screens, so it needs more room per text-scale step.
-    // Coefficients are sized from measured overflow at 1.5x on 320dp and 390dp wide screens.
-    final growth = compact ? 440.0 : 300.0;
-    return (width * .58).clamp(210.0, 284.0) +
-        (textScale - 1).clamp(0.0, 2.0) * growth +
-        (compact ? 14 : 0);
   }
 }

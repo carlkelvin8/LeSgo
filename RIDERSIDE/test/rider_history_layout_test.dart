@@ -81,7 +81,7 @@ void main() {
         // scrollUntilVisible stops once the (lazily built) widget exists, even when it is
         // still below the fold; ensureVisible actually brings it on screen before tapping.
         await tester.ensureVisible(clear);
-        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         await tester.tap(clear);
         await tester.pump(const Duration(seconds: 1)); // Decorative animations repeat.
         expect(history.state.selectedFilter, 'All');

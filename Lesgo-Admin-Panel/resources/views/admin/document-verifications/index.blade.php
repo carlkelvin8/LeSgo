@@ -7,7 +7,7 @@
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="User name or email..." value="{{ request('search') }}" />
         <x-filter-input name="document_type" label="Document Type" type="select" :options="['' => 'All Types'] + $documentTypes" :selected="request('document_type')" />
-        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'pending' => 'Pending', 'under_review' => 'Under Review', 'approved' => 'Approved', 'rejected' => 'Rejected', 'expired' => 'Expired']" :selected="request('status')" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'unresolved' => 'All unresolved', 'pending' => 'Pending', 'under_review' => 'Under Review', 'approved' => 'Approved', 'rejected' => 'Rejected', 'expired' => 'Expired']" :selected="request('status')" />
     </x-filter-panel>
 </div>
 

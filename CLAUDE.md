@@ -31,7 +31,7 @@ ExportOptions.plist is manual: `signingStyle manual`, `signingCertificate "Apple
 `provisioningProfiles {com.lesgo.rider: "LeSgo Rider App Store"}` (installed locally, includes aps-environment production).
 
 ## Releasing the customer app (TestFlight)
-Bump `FRONTEND/pubspec.yaml` `version: 1.1.8+N` (28 uploaded 2026-11-18, delivery f81c3909; 1.1.8 is "Waiting for Review").
+Bump `FRONTEND/pubspec.yaml` `version: 1.1.8+N` (42 uploaded 2026-12-04, delivery 3320d6f7; 1.1.8 was "Waiting for Review" as of build 28).
 From `FRONTEND/`: `mkdir -p "$(readlink build)"` then `flutter build ipa --release --dart-define-from-file=secrets.json`
 (production values; never build with a define file that sets `API_BASE_URL`: that is the local-sandbox override).
 It signs automatically and also writes `build/ios/ipa/LeSgo.ipa`; upload with

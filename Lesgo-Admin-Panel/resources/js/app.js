@@ -1,9 +1,12 @@
 import Alpine from 'alpinejs';
-import './dashboard-charts';
+import Chart from 'chart.js/auto';
+import dashboardCharts from './dashboard-charts';
 import './admin-accessibility';
 
 window.Alpine = Alpine;
-
+window.Chart = Chart;
+// Must exist before Alpine starts, or x-data="dashboardCharts()" finds nothing.
+window.dashboardCharts = dashboardCharts;
 function sanitizeHref(href) {
     if (typeof href !== 'string') return href;
     let clean = href.trim();

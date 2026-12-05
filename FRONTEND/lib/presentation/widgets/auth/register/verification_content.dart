@@ -22,7 +22,10 @@ class VerificationContent extends StatelessWidget {
     required this.onIdTypeChanged,
     required this.onIdNumberChanged,
     required this.onNext,
+    this.headerTitle = 'Sign up',
   });
+
+  final String headerTitle;
 
   static const Map<String, String> idTypes = {
     'philippine_national_id': 'Philippine National ID',
@@ -57,7 +60,7 @@ class VerificationContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AuthHeader(title: 'Sign up'),
+          AuthHeader(title: headerTitle),
           SizedBox(height: spacing),
           Expanded(
             child: SingleChildScrollView(

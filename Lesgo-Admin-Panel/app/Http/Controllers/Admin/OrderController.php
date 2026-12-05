@@ -31,7 +31,9 @@ class OrderController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
@@ -47,7 +49,9 @@ class OrderController extends Controller
             $query->where('created_at', '<=', $request->date_to.' 23:59:59');
         }
 
-        $orders = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();
+        // The longest-waiting booking comes first when clearing the backlog.
+        $request->status === 'unresolved' ? $query->oldest()->orderBy('id') : $query->latest()->orderByDesc('id');
+        $orders = $query->paginate(20)->withQueryString();
 
         return view('admin.orders.index', compact('orders'));
     }
@@ -136,7 +140,9 @@ class OrderController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 

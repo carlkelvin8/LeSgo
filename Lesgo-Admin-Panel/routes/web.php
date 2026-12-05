@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\PartnerController;
 use App\Http\Controllers\Admin\PartnerOperationsController;
 use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\PendingWorkController;
 use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\RatingReviewController;
 use App\Http\Controllers\Admin\RegistrationFeeController;
@@ -50,6 +51,9 @@ Route::prefix('admin')->name('admin.')->middleware(['admin', 'admin.audit'])->gr
     Route::get('/data/{dataset}/export', [DataRecordsController::class, 'export'])->name('data.export');
     Route::get('/data/{dataset}/{id}', [DataRecordsController::class, 'show'])->whereNumber('id')->name('data.show');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // Unresolved work counts, refreshed by every open admin page
+    Route::get('/pending-work', PendingWorkController::class)->name('pending-work');
 
     // Administrator account and active sessions
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

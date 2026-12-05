@@ -1,20 +1,37 @@
 @extends('admin.layouts.app')
-@section('title', 'Users - LesGo Admin')
-@section('header', 'Users Management')
+@php
+    $tabTitles = ['customers' => 'Users', 'merchants' => 'Merchants', 'drivers' => 'Drivers', 'admins' => 'Admins', 'all' => 'All Accounts'];
+    $singular = ['customers' => 'User', 'merchants' => 'Merchant', 'drivers' => 'Driver', 'admins' => 'Admin', 'all' => 'Account'];
+    $newRole = ['customers' => 'customer', 'merchants' => 'partner_admin', 'drivers' => 'driver', 'admins' => 'admin'][$tab] ?? null;
+    $title = $tabTitles[$tab];
+    $showRole = in_array($tab, ['merchants', 'admins', 'all'], true);
+    $showStore = $tab === 'merchants';
+    $columns = 6 + ($showRole ? 1 : 0) + ($showStore ? 1 : 0);
+    $sortUrl = fn (string $first, string $second) => route('admin.users.index', array_merge(request()->except('page', 'sort'), ['tab' => $tab, 'sort' => $sort === $first ? $second : $first]));
+    $sortIcon = fn (string $asc, string $desc) => $sort === $asc ? 'fa-sort-up' : ($sort === $desc ? 'fa-sort-down' : 'fa-sort');
+@endphp
+@section('title', $title.' - LesGo Admin')
+@section('header', $title.' Management')
 
 @section('actions')
 @if(auth()->user()->hasAdminPermission('users.manage'))
-<a href="{{ route('admin.users.export', request()->query()) }}" class="border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm"><i class="fas fa-download mr-1"></i> Export CSV</a>
-<a href="{{ route('admin.users.create') }}" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-plus mr-1"></i> Add User</a>
+<a href="{{ route('admin.users.export', array_merge(request()->except('page'), ['tab' => $tab])) }}" class="border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm"><i class="fas fa-download mr-1"></i> Export CSV</a>
+<a href="{{ route('admin.users.create', array_filter(['role' => $newRole])) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-plus mr-1"></i> Add {{ $singular[$tab] }}</a>
 @endif
 @endsection
 
 @section('content')
+<x-admin.account-tabs :active="$tab" :counts="$counts" />
+
 <!-- Filters -->
-<x-filter-panel>
+<x-filter-panel action="{{ route('admin.users.index') }}">
+    <input type="hidden" name="tab" value="{{ $tab }}">
     <x-filter-input name="search" label="Search" placeholder="Name, email, phone..." />
-    <x-filter-input name="role" label="Role" type="select" :options="['' => 'All Roles', 'customer' => 'Customer', 'driver' => 'Driver', 'partner' => 'Partner', 'partner_admin' => 'Partner Admin', 'admin' => 'Admin']" />
+    @if($tab === 'merchants')
+        <x-filter-input name="type" label="Account type" type="select" :options="['' => 'Owners and staff', 'owner' => 'Owners only', 'staff' => 'Staff only']" />
+    @endif
     <x-filter-input name="status" label="Status" type="select" :options="['' => 'All', 'active' => 'Active', 'inactive' => 'Inactive']" />
+    <x-filter-input name="sort" label="Sort by" type="select" :options="['newest' => 'Newest first', 'oldest' => 'Oldest first', 'name_asc' => 'Name A–Z', 'name_desc' => 'Name Z–A']" />
     <x-filter-input name="phone_status" label="Phone verification" type="select" :options="['' => 'All', 'missing' => 'No number linked', 'unverified' => 'Unverified', 'verified' => 'Verified']" />
     <x-filter-input name="scope" label="Accounts" type="select" :options="['' => 'Current accounts', 'deleted' => 'Deleted accounts']" />
 </x-filter-panel>
@@ -34,11 +51,12 @@
             <thead class="bg-gray-50 border-b">
                 <tr>
                     <th class="px-4 py-3 w-10"><input type="checkbox" aria-label="Select all users on this page" x-on:change="selected = $event.target.checked ? @js($users->reject(fn ($user) => $user->trashed())->pluck('id')->map(fn ($id) => (string) $id)->values()) : []"></th>
-                    <th class="text-left px-6 py-3 text-gray-500 font-medium">User</th>
+                    <th class="text-left px-6 py-3 text-gray-500 font-medium" aria-sort="{{ ['name_asc' => 'ascending', 'name_desc' => 'descending'][$sort] ?? 'none' }}"><a href="{{ $sortUrl('name_asc', 'name_desc') }}" class="inline-flex items-center gap-1 hover:text-blue-600">{{ $singular[$tab] }} <i class="fas {{ $sortIcon('name_asc', 'name_desc') }}"></i></a></th>
+                    @if($showStore)<th class="text-left px-6 py-3 text-gray-500 font-medium">Store</th>@endif
                     <th class="text-left px-6 py-3 text-gray-500 font-medium">Phone</th>
-                    <th class="text-left px-6 py-3 text-gray-500 font-medium">Role</th>
+                    @if($showRole)<th class="text-left px-6 py-3 text-gray-500 font-medium">Role</th>@endif
                     <th class="text-left px-6 py-3 text-gray-500 font-medium">Status</th>
-                    <th class="text-left px-6 py-3 text-gray-500 font-medium">Joined</th>
+                    <th class="text-left px-6 py-3 text-gray-500 font-medium" aria-sort="{{ ['oldest' => 'ascending', 'newest' => 'descending'][$sort] ?? 'none' }}"><a href="{{ $sortUrl('newest', 'oldest') }}" class="inline-flex items-center gap-1 hover:text-blue-600">Joined <i class="fas {{ $sortIcon('oldest', 'newest') }}"></i></a></th>
                     <th class="text-right px-6 py-3 text-gray-500 font-medium">Actions</th>
                 </tr>
             </thead>
@@ -61,10 +79,26 @@
                                 </div>
                             </div>
                         </td>
-                        <td class="px-6 py-4 text-gray-600" data-label="Phone"><x-user-phone :user="$user" /></td>
-                        <td class="px-6 py-4" data-label="Role">
-                            <x-status-badge :status="$user->role" />
+                        @if($showStore)
+                            @php
+                                $store = $user->partner ?? $user->staffMemberships->first()?->partner;
+                            @endphp
+                            <td class="px-6 py-4 text-gray-600" data-label="Store">
+                                @if($store && auth()->user()->hasAdminPermission('partners.view'))
+                                    <a href="{{ route('admin.partners.show', $store) }}" class="text-blue-600 hover:text-blue-800">{{ $store->name }}</a>
+                                @else
+                                    {{ $store?->name ?? 'No store yet' }}
+                                @endif
+                            </td>
+                        @endif
+                        <td class="px-6 py-4 text-gray-600" data-label="Phone">
+                            <x-user-phone :user="$user" />
                         </td>
+                        @if($showRole)
+                            <td class="px-6 py-4 whitespace-nowrap" data-label="Role">
+                                <x-status-badge :status="$user->role" :label="$user->isAdmin() ? $user->adminRoleLabel() : $user->roleLabel()" />
+                            </td>
+                        @endif
                         <td class="px-6 py-4" data-label="Status">
                             @if($user->is_active)
                                 <span class="text-green-600 text-xs font-medium"><i class="fas fa-circle text-green-500 mr-1" style="font-size:6px"></i>Active</span>
@@ -73,7 +107,7 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 text-gray-500 text-xs" data-label="Joined">{{ $user->created_at->diffForHumans() }}</td>
-                        <td class="px-6 py-4 text-right" data-label="Actions">
+                        <td class="px-6 py-4 text-right whitespace-nowrap" data-label="Actions">
                             <a href="{{ route('admin.users.show', $user) }}" class="text-blue-600 hover:text-blue-800 mr-2" title="View"><i class="fas fa-eye"></i></a>
                             @if(auth()->user()->hasAdminPermission('users.manage') && ! $user->trashed())
                                 <a href="{{ route('admin.users.edit', $user) }}" class="text-yellow-600 hover:text-yellow-800 mr-2" title="Edit"><i class="fas fa-edit"></i></a>
@@ -101,8 +135,8 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7">
-                            <x-empty-state icon="fa-users" title="No users found" description="Try adjusting your search or filter criteria." />
+                        <td colspan="{{ $columns }}">
+                            <x-empty-state icon="fa-users" title="No {{ strtolower($title) }} found" description="Try adjusting your search or filter criteria." />
                         </td>
                     </tr>
                 @endforelse

@@ -349,6 +349,7 @@
 window.dashboardData = {
     dailyRevenue: @json($dailyRevenue),
     orderStatusDistribution: @json($orderStatusDistribution),
+    orderStatusLabels: @json(\App\Models\Order::STATUS_LABELS),
     dailyUsers: @json($dailyUsers)
 };
 </script>

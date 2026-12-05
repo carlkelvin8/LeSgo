@@ -22,6 +22,13 @@ class PaymentMethodSelector extends StatelessWidget {
   final String cashTitle;
   final String cashSubtitle;
 
+  /// Cash is shown but cannot be chosen (the customer's ID is not verified).
+  final bool cashLocked;
+  final VoidCallback? onLockedCashTap;
+
+  /// Shown under the options, e.g. why cash is locked.
+  final Widget? notice;
+
   const PaymentMethodSelector({
     super.key,
     required this.selectedMethod,
@@ -34,6 +41,9 @@ class PaymentMethodSelector extends StatelessWidget {
     this.showDigitalPayments = false,
     this.cashTitle = 'Cash on Delivery',
     this.cashSubtitle = 'Pay with cash when order arrives',
+    this.cashLocked = false,
+    this.onLockedCashTap,
+    this.notice,
   });
 
   bool get _walletHasSufficientBalance {
@@ -62,7 +72,8 @@ class PaymentMethodSelector extends StatelessWidget {
       child: RadioGroup<String>(
         groupValue: selectedMethod,
         onChanged: (v) {
-          if (enabled && v != null) onMethodChanged(v);
+          if (!enabled || v == null || (cashLocked && v == 'cash')) return;
+          onMethodChanged(v);
         },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -79,8 +90,11 @@ class PaymentMethodSelector extends StatelessWidget {
               value: 'cash',
               title: cashTitle,
               subtitle: cashSubtitle,
-              icon: Icons.local_atm_outlined,
-              enabled: enabled,
+              icon: cashLocked
+                  ? Icons.lock_outline_rounded
+                  : Icons.local_atm_outlined,
+              enabled: enabled && !cashLocked,
+              onDisabledTap: cashLocked ? onLockedCashTap : null,
             ),
 
             // Wallet (Optional - for future use)
@@ -109,6 +123,8 @@ class PaymentMethodSelector extends StatelessWidget {
                 enabled: enabled,
               ),
             ],
+
+            ?notice,
           ],
         ),
       ),
@@ -122,6 +138,7 @@ class PaymentMethodSelector extends StatelessWidget {
     required String subtitle,
     required IconData icon,
     required bool enabled,
+    VoidCallback? onDisabledTap,
   }) {
     final isSelected = selectedMethod == value;
     final emphasize = enabled && isSelected;
@@ -129,8 +146,10 @@ class PaymentMethodSelector extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
 
     return GestureDetector(
-      onTap: enabled ? () => onMethodChanged(value) : null,
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? () => onMethodChanged(value) : onDisabledTap,
       child: Container(
+        key: Key('payment-option-$value'),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: emphasize ? OrderDesign.tint(context) : Colors.transparent,
@@ -173,6 +192,7 @@ class PaymentMethodSelector extends StatelessWidget {
               children: [
                 Radio<String>(
                   value: value,
+                  enabled: enabled,
                   activeColor: emphasize
                       ? Colors.transparent
                       : OrderDesign.accent(context),

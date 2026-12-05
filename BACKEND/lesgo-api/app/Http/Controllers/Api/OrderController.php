@@ -17,6 +17,7 @@ use App\Models\Partner;
 use App\Models\PartnerBranch;
 use App\Models\Service;
 use App\Services\FareCalculatorService;
+use App\Services\IdentityVerificationService;
 use App\Services\MerchantCustomerSafetyService;
 use App\Services\MediaStorageService;
 use App\Services\MenuItemOptionsHelper;
@@ -165,6 +166,12 @@ class OrderController extends Controller
 
         if (! $service->is_active) {
             return $this->error('This service is currently unavailable.', 422);
+        }
+
+        // An order without a payment method is a cash order.
+        if (($data['payment_method'] ?? 'cash') === 'cash'
+            && ($refusal = IdentityVerificationService::cashOnDeliveryRefusal($user)) !== null) {
+            return $this->error($refusal, 422, ['payment_method' => [$refusal]]);
         }
 
         // Block orders to closed stores
@@ -639,14 +646,58 @@ class OrderController extends Controller
             $reorderMeta['vehicle_type'] = 'tricycle';
         }
 
-        $newOrder = DB::transaction(function () use (
+        $paymentMethod = $order->payment_method ?? 'cash';
+
+        // Reordering copies the old payment method, so the cash rule applies again.
+        if ($paymentMethod === 'cash'
+            && ($refusal = IdentityVerificationService::cashOnDeliveryRefusal($user)) !== null) {
+            return $this->error($refusal, 422, ['payment_method' => [$refusal]]);
+        }
+
+        // Nothing here can collect an online payment, so the copy would sit unpaid
+        // until it is auto-cancelled.
+        if (! in_array($paymentMethod, ['cash', 'wallet'], true)) {
+            return $this->error('Online payment orders cannot be reordered in one tap. Please place a new order and pay at checkout.', 422);
+        }
+
+        $partner = $order->partner_id ? Partner::find($order->partner_id) : null;
+        if ($partner && ! $partner->is_open) {
+            return $this->error('This store is currently closed and not accepting orders.', 422);
+        }
+        if ($partner && MerchantCustomerSafetyService::storeBlocksCustomer($partner, (int) $user->id)) {
+            return $this->error('This store is not accepting orders from your account.', 403);
+        }
+
+        $serviceCode = strtoupper((string) $order->service->code);
+        if ($serviceCode === 'LESEAT' && ($stale = $this->staleMenuItemResponse($order)) !== null) {
+            return $stale;
+        }
+
+        // The old totals may include a voucher or an older fare; recompute them.
+        $itemSubtotal = in_array($serviceCode, ['LESEAT', 'LESBUY'], true)
+            ? round($order->lesbuyItems->sum(fn ($item) => (float) $item->estimated_price * (int) $item->quantity), 2)
+            : 0.0;
+        $reorderMeta['subtotal'] = $itemSubtotal;
+        $reorderMeta['delivery_fee'] = (float) $estimatedFare;
+        $reorderMeta['discount'] = 0.0;
+        $reorderMeta['grand_total'] = $reorderMeta['total'] = round($itemSubtotal + (float) $estimatedFare, 2);
+
+        $initialStatus = $serviceCode === 'LESEAT'
+            && $partner?->isFastFood()
+            && empty($reorderMeta['manual_assignment'])
+                ? 'searching_driver'
+                : 'pending';
+
+        $createCopy = function () use (
             $user,
             $order,
             $vehicleType,
             $estimatedFare,
             $fareBreakdown,
             $reorderMeta,
-            $branchId
+            $branchId,
+            $paymentMethod,
+            $initialStatus
         ) {
             $duplicate = Order::create([
                 'customer_id' => $user->id,
@@ -671,12 +722,12 @@ class OrderController extends Controller
                 'estimated_weight_kg' => $order->estimated_weight_kg,
                 'vehicle_type' => $vehicleType,
                 'passenger_name' => $order->passenger_name,
-                'status' => 'pending',
+                'status' => $initialStatus,
                 'scheduled_at' => null,
                 'estimated_distance_m' => $order->estimated_distance_m,
                 'estimated_fare' => $estimatedFare,
                 'fare_breakdown' => $fareBreakdown,
-                'payment_method' => $order->payment_method ?? 'cash',
+                'payment_method' => $paymentMethod,
                 'payment_status' => 'pending',
                 'meta' => $reorderMeta,
             ]);
@@ -696,8 +747,20 @@ class OrderController extends Controller
                 ]);
             }
 
+            // Charged inside the same transaction: no balance, no order.
+            if ($paymentMethod === 'wallet') {
+                OrderWalletPaymentService::payWithWallet($duplicate);
+                $duplicate->refresh();
+            }
+
             return $duplicate;
-        });
+        };
+
+        try {
+            $newOrder = DB::transaction($createCopy);
+        } catch (\RuntimeException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
 
         $newOrder->load([
             'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
@@ -708,11 +771,43 @@ class OrderController extends Controller
 
         SendOrderConfirmationJob::dispatch($newOrder)->onQueue('notifications');
 
+        if ($newOrder->partner_id && $newOrder->isPaymentReadyForDriver()) {
+            \App\Jobs\NotifyMerchantNewOrderJob::dispatch($newOrder)->onQueue('notifications');
+        }
+
+        if ($newOrder->isDispatchableToDrivers()) {
+            \App\Jobs\NotifyNearbyDriversNewOrderJob::dispatch($newOrder)->onQueue('notifications');
+        }
+
         if ($this->shouldAutoAssignDriver($newOrder)) {
             \App\Jobs\AutoAssignDriverJob::dispatch($newOrder)->onQueue('driver-assignment');
         }
 
         return $this->created($newOrder, 'Order reordered successfully');
+    }
+
+    /** A food reorder must still match the current menu, as a new order has to. */
+    private function staleMenuItemResponse(Order $order): ?JsonResponse
+    {
+        foreach ($order->lesbuyItems as $item) {
+            $menuItem = MenuItem::query()
+                ->whereKey($item->menu_item_id ?? 0)
+                ->where('partner_id', $order->partner_id)
+                ->where('is_available', true)
+                ->first();
+            $options = $menuItem
+                ? $this->resolveCanonicalMenuOptions($menuItem->options ?? [], $item->selected_options ?? [])
+                : null;
+            if ($options === null) {
+                return $this->error('A menu item is no longer available. Place a new order from the menu.', 422);
+            }
+            $price = MenuItemOptionsHelper::calculateUnitPrice((float) $menuItem->price, $options);
+            if (abs(round((float) $item->estimated_price, 2) - $price) > 0.01) {
+                return $this->error('A menu price has changed. Place a new order to see the current price.', 409);
+            }
+        }
+
+        return null;
     }
 
     /**

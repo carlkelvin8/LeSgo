@@ -26,7 +26,9 @@ class TicketController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
@@ -38,7 +40,8 @@ class TicketController extends Controller
             $query->where('category', $request->category);
         }
 
-        $tickets = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();
+        $request->status === 'unresolved' ? $query->oldest()->orderBy('id') : $query->latest()->orderByDesc('id');
+        $tickets = $query->paginate(20)->withQueryString();
 
         return view('admin.tickets.index', compact('tickets'));
     }

@@ -6,7 +6,7 @@
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search ticket # or subject..." />
-        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'open' => 'Open', 'in_progress' => 'In Progress', 'waiting_customer' => 'Waiting Customer', 'waiting_internal' => 'Waiting Internal', 'resolved' => 'Resolved', 'closed' => 'Closed', 'cancelled' => 'Cancelled']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All Status', 'unresolved' => 'All unresolved', 'open' => 'Open', 'in_progress' => 'In Progress', 'waiting_customer' => 'Waiting Customer', 'waiting_internal' => 'Waiting Internal', 'resolved' => 'Resolved', 'closed' => 'Closed', 'cancelled' => 'Cancelled']" />
         <x-filter-input name="priority" label="Priority" type="select" :options="['' => 'All Priority', 'low' => 'Low', 'medium' => 'Medium', 'high' => 'High', 'urgent' => 'Urgent']" />
     </x-filter-panel>
 </div>

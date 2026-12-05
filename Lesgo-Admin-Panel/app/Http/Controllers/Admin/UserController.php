@@ -20,7 +20,44 @@ class UserController extends Controller
 {
     use SearchEscaping;
 
-    private function usersQuery(Request $request)
+    private const SORTS = ['newest', 'oldest', 'name_asc', 'name_desc'];
+
+    public function index(Request $request)
+    {
+        $tab = $this->activeTab($request);
+        $sort = $this->activeSort($request);
+        $counts = User::countsByTab($this->searchedQuery($request));
+
+        $query = $this->tabQuery($request, $tab);
+        if ($tab === 'merchants') {
+            $query->with(['partner', 'staffMemberships.partner']);
+        }
+
+        $users = $this->applySort($query, $sort)->paginate(20)->withQueryString();
+
+        return view('admin.users.index', compact('users', 'tab', 'sort', 'counts'));
+    }
+
+    /** Old links used ?role=, so a role picks its tab. Customers are the default. */
+    private function activeTab(Request $request): string
+    {
+        $tab = $request->string('tab')->toString();
+        if ($tab === 'all' || array_key_exists($tab, User::TAB_ROLES)) {
+            return $tab;
+        }
+
+        return $request->filled('role') ? User::tabForRole($request->string('role')->toString()) : 'customers';
+    }
+
+    private function activeSort(Request $request): string
+    {
+        $sort = $request->string('sort')->toString();
+
+        return in_array($sort, self::SORTS, true) ? $sort : 'newest';
+    }
+
+    /** Search and status filters, shared by every tab and its count. */
+    private function searchedQuery(Request $request)
     {
         $query = User::query();
         if ($request->input('scope') === 'deleted') {
@@ -46,15 +83,6 @@ class UserController extends Controller
             });
         }
 
-        if ($request->filled('role')) {
-            $query->where(function ($q) use ($request) {
-                $q->where('role', $request->role);
-                if ($request->role === 'partner') {
-                    $q->orWhere('role', 'partner_admin');
-                }
-            });
-        }
-
         if ($request->filled('status')) {
             $query->where('is_active', $request->status === 'active');
         }
@@ -62,12 +90,31 @@ class UserController extends Controller
         return $query;
     }
 
-    public function index(Request $request)
+    private function tabQuery(Request $request, string $tab)
     {
-        $query = $this->usersQuery($request);
-        $users = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();
+        $query = $this->searchedQuery($request);
 
-        return view('admin.users.index', compact('users'));
+        if ($tab !== 'all') {
+            $query->whereIn('role', User::TAB_ROLES[$tab]);
+        }
+
+        if ($tab === 'merchants' && in_array($request->type, ['owner', 'staff'], true)) {
+            $query->where('role', $request->type === 'staff' ? '=' : '!=', 'partner_staff');
+        }
+
+        return $query;
+    }
+
+    private function applySort($query, string $sort)
+    {
+        match ($sort) {
+            'oldest' => $query->orderBy('created_at')->orderBy('id'),
+            'name_asc' => $query->orderByRaw('LOWER(name) ASC')->orderBy('id'),
+            'name_desc' => $query->orderByRaw('LOWER(name) DESC')->orderByDesc('id'),
+            default => $query->orderByDesc('created_at')->orderByDesc('id'),
+        };
+
+        return $query;
     }
 
     public function show(Request $request, User $user)
@@ -130,10 +177,10 @@ class UserController extends Controller
         $validated['password'] = Hash::make($validated['password']);
         $validated['is_active'] = true;
 
-        User::create($validated);
+        $created = User::create($validated);
         app(\App\Services\DashboardService::class)->flushCache();
 
-        return redirect()->route('admin.users.index')
+        return redirect()->to(User::indexUrlForRole($created->role))
             ->with($permsIgnored ? 'warning' : 'success', $permsIgnored
                 ? 'User created. Extra permissions were ignored — Super Admin always has full access.'
                 : 'User created successfully.');
@@ -319,7 +366,7 @@ class UserController extends Controller
 
         $user->delete();
 
-        return redirect()->route('admin.users.index')
+        return redirect()->to(User::indexUrlForRole($user->role))
             ->with('success', 'User deleted successfully.');
     }
 
@@ -358,11 +405,12 @@ class UserController extends Controller
 
     public function export(Request $request)
     {
-        $query = $this->usersQuery($request);
+        $tab = $this->activeTab($request);
+        $query = $this->applySort($this->tabQuery($request, $tab), $this->activeSort($request));
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="users_export_'.now()->format('Y-m-d_His').'.csv"',
+            'Content-Disposition' => 'attachment; filename="'.($tab === 'customers' ? 'users' : $tab).'_export_' . now()->format('Y-m-d_His') . '.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -370,7 +418,7 @@ class UserController extends Controller
             $file = fopen('php://output', 'w');
             fputcsv($file, ['ID', 'Name', 'Email', 'Phone', 'Role', 'Admin Role', 'Status', 'Joined']);
 
-            $query->latest()->chunk(500, function ($users) use ($file) {
+            $query->chunk(500, function ($users) use ($file) {
                 foreach ($users as $user) {
                     fputcsv($file, [
                         $user->id,

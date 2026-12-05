@@ -157,14 +157,10 @@ class DashboardService
                 (SELECT COUNT(*)  FROM orders)                                                     AS total_orders,
                 (SELECT COUNT(*)  FROM partners)                                                   AS total_partners,
                 (SELECT COUNT(*)  FROM driver_profiles)                                            AS total_drivers,
-                (SELECT COUNT(*)  FROM support_tickets
-                    WHERE status IN ('open','in_progress','waiting_internal'))                     AS open_tickets,
                 (SELECT COUNT(*)  FROM orders WHERE status = 'pending')                           AS pending_orders,
                 (SELECT COUNT(*)  FROM orders WHERE status = 'completed')                         AS completed_orders,
                 (SELECT COUNT(*)  FROM users WHERE is_active = true)                              AS active_users,
                 (SELECT COUNT(*)  FROM partners WHERE is_open = true)                             AS active_partners,
-                (SELECT COUNT(*)  FROM document_verifications
-                    WHERE status IN ('pending','under_review'))                                    AS pending_verifications,
                 (SELECT COUNT(*)  FROM ratings_reviews
                     WHERE status IN ('pending','flagged'))                                         AS pending_reviews,
                 (SELECT COUNT(*)  FROM security_events WHERE is_resolved = false)                 AS open_security_events,
@@ -180,7 +176,7 @@ class DashboardService
             'total_orders'           => (int)   $row->total_orders,
             'total_partners'         => (int)   $row->total_partners,
             'total_drivers'          => (int)   $row->total_drivers,
-            'open_tickets'           => (int)   $row->open_tickets,
+            'open_tickets'           => SupportTicket::unresolved()->count(),
             'total_revenue'          => (float) ((int) $row->paid_order_count > 0
                                                     ? $row->paid_order_revenue
                                                     : $row->payment_revenue),
@@ -188,7 +184,7 @@ class DashboardService
             'completed_orders'       => (int)   $row->completed_orders,
             'active_users'           => (int)   $row->active_users,
             'active_partners'        => (int)   $row->active_partners,
-            'pending_verifications'  => (int)   $row->pending_verifications,
+            'pending_verifications'  => DocumentVerification::unresolved()->count(),
             'pending_reviews'        => (int)   $row->pending_reviews,
             'open_security_events'   => (int)   $row->open_security_events,
         ];

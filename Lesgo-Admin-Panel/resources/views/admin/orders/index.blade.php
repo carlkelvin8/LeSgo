@@ -10,8 +10,8 @@
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="search" label="Search" placeholder="Search by ID, customer, partner..." value="{{ request('search') }}" />
-        <x-filter-input name="status" label="Status" type="select" :options="['pending' => 'Pending', 'accepted' => 'Accepted', 'driver_arrived' => 'Driver Arrived', 'in_progress' => 'In Progress', 'picked_up' => 'Picked Up', 'completed' => 'Completed', 'cancelled' => 'Cancelled']" />
-        <x-filter-input name="payment_status" label="Payment" type="select" :options="['pending' => 'Pending', 'paid' => 'Paid', 'failed' => 'Failed', 'refunded' => 'Refunded']" />
+        <x-filter-input name="status" label="Status" type="select" :options="['' => 'All statuses', 'unresolved' => 'All unresolved'] + \App\Models\Order::STATUS_LABELS" />
+        <x-filter-input name="payment_status" label="Payment" type="select" :options="['' => 'All payments'] + \App\Models\Order::PAYMENT_STATUS_LABELS" />
         <x-filter-input name="date_from" label="From" type="date" />
         <x-filter-input name="date_to" label="To" type="date" />
     </x-filter-panel>
