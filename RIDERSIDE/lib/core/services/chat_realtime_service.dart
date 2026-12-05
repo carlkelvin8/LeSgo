@@ -128,11 +128,14 @@ class ChatRealtimeService {
   }
 
   Future<void> _stop() async {
+    // The next account may be a different one.
+    _userId = null;
     _timer?.cancel();
     _timer = null;
 
+    // The connection is shared with order updates: closing a chat only drops
+    // the chat handler (the conversation channel was released already).
     ChatWebSocketService.instance.removeHandler(_webSocketHandler);
-    await ChatWebSocketService.instance.disconnect();
 
     final connectionId = _connectionId;
     _connectionId = null;
