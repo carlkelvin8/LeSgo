@@ -22,6 +22,7 @@ import 'core/utils/app_localization.dart';
 import 'core/utils/map_pins.dart';
 import 'presentation/provider/theme_provider.dart';
 import 'presentation/widgets/common/offline_banner.dart';
+import 'presentation/widgets/common/order_sync_scope.dart';
 import 'presentation/widgets/lesly/lesly_overlay.dart';
 
 AnalyticsRouteObserver? _analyticsRouteObserver;
@@ -184,29 +185,31 @@ class LesgoApp extends ConsumerWidget {
               maxScaleFactor: 1.3,
             ),
           ),
-          child: BiometricUnlockGate(
-            service: ref.watch(biometricUnlockServiceProvider),
-            storage: getIt<LocalStorageService>(),
-            onSignInAgain: () async {
-              // Explicit recovery: full logout including biometric unlock.
-              await ref.read(authProvider.notifier).clearLocalSession();
-              AppRouter.navigatorKey.currentState?.pushNamedAndRemoveUntil(
-                LoginRoutes.login,
-                (_) => false,
-              );
-            },
-            child: Stack(
-              children: [
-                if (child != null) child,
-                // Lesly floats over every signed-in screen.
-                const Positioned.fill(child: LeslyHost()),
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: OfflineBanner(),
-                ),
-              ],
+          child: OrderSyncScope(
+            child: BiometricUnlockGate(
+              service: ref.watch(biometricUnlockServiceProvider),
+              storage: getIt<LocalStorageService>(),
+              onSignInAgain: () async {
+                // Explicit recovery: full logout including biometric unlock.
+                await ref.read(authProvider.notifier).clearLocalSession();
+                AppRouter.navigatorKey.currentState?.pushNamedAndRemoveUntil(
+                  LoginRoutes.login,
+                  (_) => false,
+                );
+              },
+              child: Stack(
+                children: [
+                  if (child != null) child,
+                  // Lesly floats over every signed-in screen.
+                  const Positioned.fill(child: LeslyHost()),
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: OfflineBanner(),
+                  ),
+                ],
+              ),
             ),
           ),
         );

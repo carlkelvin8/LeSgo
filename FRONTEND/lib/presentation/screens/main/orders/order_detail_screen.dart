@@ -1,3 +1,5 @@
+import '../../../../core/utils/live_refresh.dart';
+import '../../../provider/realtime/customer_order_sync.dart';
 import '../../../../core/utils/map_pins.dart';
 import 'package:lesgo/core/utils/money.dart';
 import '../../../../core/utils/order_status_mapper.dart';
@@ -54,10 +56,20 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     }
   }
 
+  late final LiveRefresh _liveRefresh = LiveRefresh(
+    fetch: _loadOrderDetails,
+    blocked: () => !mounted,
+  );
+
   @override
   void initState() {
     super.initState();
     _loadOrderDetails();
+    ref.listenManual(orderChangeProvider, (_, next) {
+      if (next != null && next.change.concerns(widget.orderId)) {
+        _liveRefresh.request();
+      }
+    });
   }
 
   Future<void> _loadOrderDetails() async {
@@ -76,7 +88,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             _fetchedOrder = response.data;
             _proofImages = proofs;
           });
-          if (_shouldShowMap(response.data.status)) {
+          if (_shouldShowMap(response.data.status) && _routePolyline.isEmpty) {
             _loadRoute(response.data);
           }
           return;

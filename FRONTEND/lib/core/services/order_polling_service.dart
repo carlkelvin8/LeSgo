@@ -54,6 +54,16 @@ class OrderPollingService {
     return () => _release(orderId, listener);
   }
 
+  /// A live change: fetch now instead of at the next tick. Null means every
+  /// watched order.
+  void refresh([Set<int>? orderIds]) {
+    for (final entry in _entries.values.toList()) {
+      if (orderIds == null || orderIds.contains(entry.orderId)) {
+        entry.pollNow();
+      }
+    }
+  }
+
   void _release(int orderId, OrderPollListener listener) {
     final entry = _entries[orderId];
     if (entry == null) return;
@@ -77,6 +87,7 @@ class _OrderPollEntry {
   OrderPollTier _tier = OrderPollTier.status;
   int refCount = 0;
   bool _inFlight = false;
+  bool _again = false;
 
   void applyTier(OrderPollTier tier) {
     if (tier == OrderPollTier.waiting && _tier != OrderPollTier.waiting) {
@@ -92,6 +103,15 @@ class _OrderPollEntry {
   void ensureRunning() {
     _timer ??= Timer.periodic(_interval, (_) => _poll());
     unawaited(_poll());
+  }
+
+  void pollNow() {
+    // The request in flight may predate the change; follow it with another.
+    if (_inFlight) {
+      _again = true;
+    } else {
+      unawaited(_poll());
+    }
   }
 
   void _restartTimer() {
@@ -126,6 +146,10 @@ class _OrderPollEntry {
       debugPrint('OrderPollingService poll failed for $orderId: $e');
     } finally {
       _inFlight = false;
+      if (_again) {
+        _again = false;
+        unawaited(_poll());
+      }
     }
   }
 

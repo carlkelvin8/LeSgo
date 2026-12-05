@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../data/data_source/dto/order/order_dto.dart';
@@ -106,6 +108,11 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
   /// while its own token is still current.
   int _pollToken = 0;
 
+  /// Completes with true when the poll interval passes, false when a live
+  /// change asks for an early check.
+  Completer<bool>? _wake;
+  bool _checkRequested = false;
+
   DriverFindingNotifier({
     OrderRemoteDataSource? orderDataSource,
     Duration pollInterval = const Duration(seconds: 3),
@@ -121,8 +128,38 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
     super.dispose();
   }
 
+  /// A live change: look at the order now. Null means any order.
+  void checkNow([Set<int>? orderIds]) {
+    if (!mounted || !state.isSearching) return;
+    if (orderIds != null &&
+        !orderIds.contains(int.tryParse(state.orderId ?? ''))) {
+      return;
+    }
+    final wake = _wake;
+    if (wake != null && !wake.isCompleted) {
+      wake.complete(false);
+    } else {
+      _checkRequested = true;
+    }
+  }
+
+  Future<bool> _nextCheck() async {
+    if (_checkRequested) {
+      _checkRequested = false;
+      return false;
+    }
+    final wake = _wake = Completer<bool>();
+    final timer = Timer(_pollInterval, () {
+      if (!wake.isCompleted) wake.complete(true);
+    });
+    final timedOut = await wake.future;
+    timer.cancel();
+    return timedOut;
+  }
+
   Future<void> startFindingDriver(String orderId, String orderType) async {
     final token = ++_pollToken;
+    _checkRequested = false;
     // Fresh state: nothing from a previous order may leak through.
     state = DriverFindingState(isSearching: true, orderId: orderId);
 
@@ -197,9 +234,10 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
     var pollErrors = 0;
 
     while (attempts < maxAttempts) {
-      await Future.delayed(_pollInterval);
+      final timedOut = await _nextCheck();
       if (!_isCurrent(token)) return;
-      attempts++;
+      // Early checks must not shorten how long the search lasts.
+      if (timedOut) attempts++;
 
       try {
         final orderResponse =

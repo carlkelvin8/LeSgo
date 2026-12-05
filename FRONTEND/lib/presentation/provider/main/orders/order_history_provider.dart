@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/order_sync_controller.dart';
 import 'package:lesgo/core/state/user_session_epoch.dart';
 import '../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../data/data_source/dto/order/order_dto.dart';
@@ -140,6 +142,49 @@ class OrderHistoryNotifier extends StateNotifier<OrderHistoryState> {
           fallbackTl: 'Hindi ma-load ang orders.',
         ),
       );
+    }
+  }
+
+  int _syncRevision = 0;
+
+  /// A live change: refetch the first page quietly and fold it into what is
+  /// shown, so pages already scrolled to stay.
+  Future<void> sync(OrderChange change) async {
+    final revision = ++_syncRevision;
+    final filter = state.selectedFilter;
+    final statusFilter = filter == 'completed' || filter == 'cancelled'
+        ? filter
+        : null;
+    bool isOutdated() =>
+        !mounted || revision != _syncRevision || filter != state.selectedFilter;
+
+    try {
+      final dataSource = getIt<OrderRemoteDataSource>();
+      final response = await dataSource.getOrders(
+        status: statusFilter,
+        perPage: 20,
+        page: 1,
+      );
+      if (isOutdated() || !response.success) return;
+
+      final fresh = response.data;
+      final freshIds = fresh.map((o) => o.id).toSet();
+      final older = <OrderDto>[];
+      for (var order in state.orders) {
+        if (freshIds.contains(order.id)) continue;
+        if (change.orderIds.contains(order.id)) {
+          final full = await dataSource.getOrder(order.id);
+          if (full.success) order = full.data;
+        }
+        if (statusFilter == null || order.status == statusFilter) {
+          older.add(order);
+        }
+      }
+      if (isOutdated()) return;
+      state = state.copyWith(orders: [...fresh, ...older], clearError: true);
+    } catch (e) {
+      // The list on screen stays; the next change or pull-to-refresh retries.
+      debugPrint('Order history sync failed: $e');
     }
   }
 

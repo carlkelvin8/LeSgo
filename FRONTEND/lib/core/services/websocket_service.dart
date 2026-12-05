@@ -28,6 +28,7 @@ class WebSocketService {
   final Map<int, int> _subscriberCounts = {};
   final Map<int, String> _connectionIds = {};
   int? _userId;
+  String? _userIdToken;
   bool _reverbHandlerRegistered = false;
 
   late final ChatWebSocketEventHandler _reverbHandler = (eventName, payload) {
@@ -145,12 +146,15 @@ class WebSocketService {
   }
 
   Future<int?> _resolveUserId() async {
-    if (_userId != null) return _userId;
+    final token = _localStorage.token;
+    if (token == null) return null;
+    // Cached per token: signing into another account must not reuse it.
+    if (_userId != null && _userIdToken == token) return _userId;
     try {
-      if (_localStorage.token == null) return null;
       final me = await _dioClient.dio.get(ApiConstants.authMe);
       final data = me.data['data'] as Map<String, dynamic>? ?? {};
       _userId = (data['id'] as num?)?.toInt();
+      _userIdToken = token;
       return _userId;
     } catch (_) {
       return null;
@@ -183,6 +187,11 @@ class WebSocketService {
       _reverb.removeHandler(_reverbHandler);
       _reverbHandlerRegistered = false;
     }
+  }
+
+  /// Refetches every tracked order, after events may have been missed.
+  Future<void> refresh() async {
+    await Future.wait(_controllers.keys.toList().map(_pollOrder));
   }
 
   Stream<Map<String, dynamic>> getOrderEventStream(int orderId) {
