@@ -9,15 +9,15 @@ part of 'address_dto.dart';
 AddressDto _$AddressDtoFromJson(Map<String, dynamic> json) => AddressDto(
   id: (json['id'] as num).toInt(),
   userId: (json['user_id'] as num).toInt(),
-  label: json['label'] as String,
+  label: json['label'] as String? ?? 'Address',
   contactName: json['contact_name'] as String?,
   contactPhone: json['contact_phone'] as String?,
   addressLine1: json['address_line1'] as String,
   addressLine2: json['address_line2'] as String?,
-  country: json['country'] as String,
+  country: json['country'] as String? ?? '',
   latitude: (json['latitude'] as num).toDouble(),
   longitude: (json['longitude'] as num).toDouble(),
-  isDefault: json['is_default'] as bool,
+  isDefault: json['is_default'] as bool? ?? false,
   createdAt: json['created_at'] as String,
   updatedAt: json['updated_at'] as String,
 );

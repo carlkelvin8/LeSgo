@@ -72,6 +72,28 @@ class LocationAddress {
     );
   }
 
+  /// Builds the confirmation fields from the current form, retaining the
+  /// pin's split street details when the displayed street line still matches.
+  PhAddress forConfirmation({PhAddress? pinned}) {
+    final form = asPh;
+    if (pinned != null && form.street == pinned.line1) {
+      return form.copyWith(
+        block: pinned.block,
+        lot: pinned.lot,
+        houseNumber: pinned.houseNumber,
+        street: pinned.street,
+        subdivision: pinned.subdivision,
+      );
+    }
+
+    final street = PhAddressParser.extractBlockLot(form.street);
+    return form.copyWith(
+      block: street.block,
+      lot: street.lot,
+      street: street.rest,
+    );
+  }
+
   LocationAddress copyWith({
     String? houseNumberStreet,
     String? subdivisionBarangay,

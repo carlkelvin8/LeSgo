@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/api_error_mapper.dart';
 import '../../../core/utils/snackbar_utils.dart';
+import '../../../domain/models/location/location_address.dart';
 import '../../provider/main/location/location_provider.dart';
 import '../../provider/main/location/controller/location_controller.notifier.dart';
 import '../../provider/main/address/address_provider.dart';
@@ -11,7 +12,6 @@ import '../../provider/auth/auth_provider.dart';
 import '../../provider/main/profile/profile_provider.dart';
 import '../../widgets/widgets.dart';
 import '../../widgets/location/address_details_sheet.dart';
-import '../../../core/utils/ph_address.dart';
 
 class SetLocationScreen extends ConsumerStatefulWidget {
   const SetLocationScreen({super.key});
@@ -48,21 +48,19 @@ class _SetLocationScreenState extends ConsumerState<SetLocationScreen> {
     super.dispose();
   }
 
-  /// Opens the details sheet pre-filled from the pin's reverse geocode and
+  /// Opens the details sheet pre-filled from the current form and
   /// writes the confirmed values back into the form. Returns false if the
   /// customer backed out.
   Future<bool> _confirmAddressDetails() async {
     final c = _controllers;
     final pinned = ref.read(locationProvider).address?.asPh;
-    final initial =
-        pinned ??
-        PhAddress(
-          houseNumber: c.houseNumberController.text.trim(),
-          subdivision: c.subdivisionController.text.trim(),
-          city: c.cityController.text.split(',').first.trim(),
-          zip: c.zipCodeController.text.trim(),
-          landmark: c.landmarkController.text.trim(),
-        );
+    final initial = LocationAddress(
+      houseNumberStreet: c.houseNumberController.text,
+      subdivisionBarangay: c.subdivisionController.text,
+      cityProvince: c.cityController.text,
+      zipCode: c.zipCodeController.text,
+      landmark: c.landmarkController.text,
+    ).forConfirmation(pinned: pinned);
     final result = await AddressDetailsSheet.show(
       context,
       initial: initial,
