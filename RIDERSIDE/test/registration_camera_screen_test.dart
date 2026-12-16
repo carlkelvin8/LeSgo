@@ -3,8 +3,15 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lezgo_rider/presentation/provider/register/merchant/merchant_register_info_provider.dart';
+import 'package:lezgo_rider/presentation/provider/register/riderside/rider_register_info_provider.dart';
+import 'package:lezgo_rider/presentation/screens/register/merchant/merchant_register_screen.dart';
+import 'package:lezgo_rider/presentation/screens/register/rider/register_info_screen.dart';
+import 'package:lezgo_rider/presentation/widgets/register/merchant/info/file_upload_box.dart';
 import 'package:lezgo_rider/presentation/widgets/register/registration_camera_screen.dart';
+import 'package:lezgo_rider/presentation/widgets/register/rider/info/file_upload_box.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 /// Minimal fake camera: a front camera whose sensor is landscape 1280x720.
@@ -16,6 +23,7 @@ class _FakeCamera extends CameraPlatform with MockPlatformInterfaceMixin {
   Completer<XFile>? photo;
   final errors = StreamController<CameraErrorEvent>.broadcast();
   int openings = 0;
+  CameraLensDirection? openedLens;
 
   @override
   Future<XFile> takePicture(int cameraId) {
@@ -31,6 +39,11 @@ class _FakeCamera extends CameraPlatform with MockPlatformInterfaceMixin {
       lensDirection: CameraLensDirection.front,
       sensorOrientation: 270,
     ),
+    const CameraDescription(
+      name: 'back',
+      lensDirection: CameraLensDirection.back,
+      sensorOrientation: 90,
+    ),
   ];
 
   @override
@@ -39,6 +52,7 @@ class _FakeCamera extends CameraPlatform with MockPlatformInterfaceMixin {
     MediaSettings mediaSettings,
   ) async {
     openings++;
+    openedLens = cameraDescription.lensDirection;
     return id;
   }
 
@@ -97,6 +111,72 @@ void main() {
   });
 
   tearDown(() => CameraPlatform.instance = original);
+
+  for (final merchant in [false, true]) {
+    testWidgets(
+      '${merchant ? 'merchant permit' : 'rider resume'} uses the rear camera',
+      (tester) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        tester.view.physicalSize = const Size(840, 1800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: merchant
+                  ? const MerchantRegisterScreen()
+                  : const RegisterInfoScreen(),
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.byType(Checkbox));
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+        await tester.ensureVisible(find.text('Continue'));
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+
+        final boxes = find.byType(
+          merchant ? MerchantFileUploadBox : RiderFileUploadBox,
+        );
+        expect(boxes, findsNWidgets(6));
+        final box = boxes.at(merchant ? 3 : 0);
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(of: box, matching: find.text('Take a picture')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(CameraCaptureScreen), findsOneWidget);
+        final camera = CameraPlatform.instance as _FakeCamera;
+        expect(camera.openedLens, CameraLensDirection.back);
+        await tester.tap(find.byIcon(Icons.camera_alt));
+        await tester.pump();
+        camera.photo!.complete(XFile('document.jpg'));
+        await tester.pumpAndSettle();
+
+        String? capturedPath() => merchant
+            ? container
+                  .read(merchantRegisterInfoProvider)
+                  .documents
+                  .barangayPermitPath
+            : container.read(registerInfoProvider).resumeFilePath;
+        expect(capturedPath(), 'document.jpg');
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(of: box, matching: find.text('Retake photo')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(CameraCaptureScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(capturedPath(), 'document.jpg');
+      },
+    );
+  }
 
   testWidgets('a photo returns to the same registration route', (tester) async {
     XFile? result;

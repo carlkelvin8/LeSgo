@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../../core/utils/app_localization.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../../core/utils/utils.dart';
 
@@ -17,10 +18,6 @@ class RiderFileUploadBox extends StatelessWidget {
     this.filePath,
     this.showError = false,
   });
-
-  String _getFileName(String path) {
-    return path.split('/').last.split('\\').last;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,8 +53,8 @@ class RiderFileUploadBox extends StatelessWidget {
             else
               Icon(
                 filePath != null
-                    ? Icons.insert_drive_file
-                    : Icons.file_upload_outlined,
+                    ? Icons.check_circle
+                    : Icons.photo_camera_outlined,
                 size: 20,
                 color: filePath != null
                     ? const Color(0xFF5F2D82)
@@ -66,7 +63,7 @@ class RiderFileUploadBox extends StatelessWidget {
             SizedBox(width: ResponsiveUtils.spacing(context, 8)),
             Expanded(
               child: Text(
-                filePath != null ? _getFileName(filePath!) : buttonText,
+                context.tr(filePath != null ? 'Retake photo' : buttonText),
                 style: TextStyle(
                   fontFamily: 'TT Fors',
                   fontSize: ResponsiveUtils.fontSize(context, 13),

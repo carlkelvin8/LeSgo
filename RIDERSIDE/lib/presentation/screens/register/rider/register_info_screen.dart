@@ -265,7 +265,7 @@ class _RegisterInfoScreenState extends ConsumerState<RegisterInfoScreen> {
             SizedBox(height: ResponsiveUtils.spacing(context, 24)),
             SelfieUploadSection(
               label: 'Selfie for Verification',
-              buttonText: 'Upload',
+              buttonText: 'Take a picture',
               onUploadPressed: () => controller.uploadSelfie(
                 () => capturePhotoWithCamera(
                   context,
@@ -280,7 +280,7 @@ class _RegisterInfoScreenState extends ConsumerState<RegisterInfoScreen> {
             ),
             SelfieUploadSection(
               label: 'Selfie with motorcycle',
-              buttonText: 'Upload',
+              buttonText: 'Take a picture',
               onUploadPressed: () => controller.uploadSelfieWithMotorcycle(
                 () => capturePhotoWithCamera(
                   context,
@@ -294,12 +294,35 @@ class _RegisterInfoScreenState extends ConsumerState<RegisterInfoScreen> {
               showError: state.hasAttemptedSubmit,
             ),
             DocumentUploadList(
-              onUploadResume: controller.uploadResume,
-              onUploadBarangayClearance: controller.uploadBarangayClearance,
-              onUploadDriversLicense: controller.uploadDriversLicense,
-              onUploadMotorcycleORCRImage: controller.uploadMotorcycleORCRImage,
-              onUploadScannedORCR: controller.uploadScannedORCR,
-              onUploadDigitalSignature: controller.uploadDigitalSignature,
+              onUploadResume: () => controller.uploadResume(
+                () => captureRegistrationDocument(context, 'Resume or biodata'),
+              ),
+              onUploadBarangayClearance: () =>
+                  controller.uploadBarangayClearance(
+                    () => captureRegistrationDocument(
+                      context,
+                      'Barangay clearance',
+                    ),
+                  ),
+              onUploadDriversLicense: () => controller.uploadDriversLicense(
+                () => captureRegistrationDocument(context, 'Driver\'s license'),
+              ),
+              onUploadMotorcycleORCRImage: () =>
+                  controller.uploadMotorcycleORCRImage(
+                    () => captureRegistrationDocument(
+                      context,
+                      'Motorcycle OR/CR',
+                    ),
+                  ),
+              onUploadScannedORCR: () => controller.uploadScannedORCR(
+                () => captureRegistrationDocument(
+                  context,
+                  'Motorcycle OR/CR copy',
+                ),
+              ),
+              onUploadDigitalSignature: () => controller.uploadDigitalSignature(
+                () => captureRegistrationDocument(context, 'Rider signature'),
+              ),
               isResumeLoading: state.isResumeLoading,
               isClearanceLoading: state.isClearanceLoading,
               isLicenseLoading: state.isLicenseLoading,

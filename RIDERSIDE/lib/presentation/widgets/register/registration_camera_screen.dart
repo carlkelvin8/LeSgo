@@ -3,6 +3,16 @@ import 'package:lezgo_rider/core/utils/app_localization.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
+Future<XFile?> captureRegistrationDocument(BuildContext context, String title) {
+  return capturePhotoWithCamera(
+    context,
+    lensDirection: CameraLensDirection.back,
+    title: title,
+    helpText:
+        'Keep all four corners visible and make sure the details are readable.',
+  );
+}
+
 /// Opens an in-app camera with an explicit lens selection.
 ///
 /// Using [CameraController] instead of the platform camera intent is important:

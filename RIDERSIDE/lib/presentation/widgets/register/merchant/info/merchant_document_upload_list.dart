@@ -72,7 +72,7 @@ class MerchantDocumentUploadList extends StatelessWidget {
         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
         _buildUploadSection(
           context,
-          'Digital Signature of the Owner',
+          'Owner signature',
           onUploadDigitalSignature,
           isSignatureLoading,
           digitalSignaturePath,
@@ -80,7 +80,7 @@ class MerchantDocumentUploadList extends StatelessWidget {
         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
         _buildUploadSection(
           context,
-          'Scanned Copy of Barangay Permit',
+          'Barangay permit',
           onUploadBarangayPermit,
           isBarangayPermitLoading,
           barangayPermitPath,
@@ -88,7 +88,7 @@ class MerchantDocumentUploadList extends StatelessWidget {
         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
         _buildUploadSection(
           context,
-          'Scanned Copy of Mayor\'s Permit',
+          'Mayor\'s permit',
           onUploadMayorsPermit,
           isMayorsPermitLoading,
           mayorsPermitPath,
@@ -96,7 +96,7 @@ class MerchantDocumentUploadList extends StatelessWidget {
         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
         _buildUploadSection(
           context,
-          'Scanned Copy of DTI Permit',
+          'DTI permit',
           onUploadDtiPermit,
           isDtiPermitLoading,
           dtiPermitPath,

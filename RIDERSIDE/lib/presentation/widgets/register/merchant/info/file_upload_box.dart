@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../../core/utils/app_localization.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
 import '../../../../../core/utils/utils.dart';
 
@@ -65,7 +66,7 @@ class MerchantFileUploadBox extends StatelessWidget {
                   Icon(
                     filePath != null
                         ? Icons.check_circle
-                        : Icons.cloud_upload_outlined,
+                        : Icons.photo_camera_outlined,
                     color: hasError
                         ? Colors.red
                         : (filePath != null
@@ -76,9 +77,9 @@ class MerchantFileUploadBox extends StatelessWidget {
                   SizedBox(width: ResponsiveUtils.spacing(context, 8)),
                   Expanded(
                     child: Text(
-                      filePath != null
-                          ? 'File selected: ${filePath!.split('/').last}'
-                          : 'Click to upload document',
+                      context.tr(
+                        filePath != null ? 'Retake photo' : 'Take a picture',
+                      ),
                       style: TextStyle(
                         fontFamily: 'TT Fors',
                         fontSize: ResponsiveUtils.fontSize(context, 14),

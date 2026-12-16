@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../../../../core/utils/app_localization.dart';
 import '../../../../../core/utils/utils.dart';
 import '../../../../../core/utils/dark_aware_colors.dart';
 
@@ -137,7 +138,7 @@ class SelfieUploadBox extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          hasImage ? 'Retake' : buttonText,
+                          context.tr(hasImage ? 'Retake photo' : buttonText),
                           style: TextStyle(
                             fontFamily: 'TT Fors',
                             fontSize: ResponsiveUtils.fontSize(context, 13),

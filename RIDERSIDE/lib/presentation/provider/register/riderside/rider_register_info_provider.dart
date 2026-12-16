@@ -1,8 +1,10 @@
+import 'dart:io';
+
 import 'package:lezgo_rider/core/utils/api_error_mapper.dart';
 import '../register_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:camera/camera.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:pdf/widgets.dart' as pw;
 import '../../../../../domain/entities/auth/rider/rider_registration_info.dart';
 import '../../../../../domain/entities/auth/rider/rider_documents.dart';
 import '../../../../../data/data_source/auth_remote_datasource.dart';
@@ -232,165 +234,148 @@ class RegisterInfoNotifier extends StateNotifier<RegisterInfoState> {
     }
   }
 
-  Future<void> uploadResume() async {
+  Future<void> uploadResume(Future<XFile?> Function() capture) async {
+    state = state.copyWith(isResumeLoading: true, clearError: true);
     try {
-      state = state.copyWith(isResumeLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            resumeFilePath: result.files.single.path,
-          ),
-          isResumeLoading: false,
-        );
-      } else {
-        state = state.copyWith(isResumeLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isResumeLoading: false,
-        errorMessage: 'Failed to upload resume: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(resumeFilePath: photo.path),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture resume: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isResumeLoading: false);
     }
   }
 
-  Future<void> uploadBarangayClearance() async {
+  Future<void> uploadBarangayClearance(
+    Future<XFile?> Function() capture,
+  ) async {
+    state = state.copyWith(isClearanceLoading: true, clearError: true);
     try {
-      state = state.copyWith(isClearanceLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            barangayClearanceFilePath: result.files.single.path,
-          ),
-          isClearanceLoading: false,
-        );
-      } else {
-        state = state.copyWith(isClearanceLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isClearanceLoading: false,
-        errorMessage: 'Failed to upload clearance: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(
+          barangayClearanceFilePath: photo.path,
+        ),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture barangay clearance: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isClearanceLoading: false);
     }
   }
 
-  Future<void> uploadDriversLicense() async {
+  Future<void> uploadDriversLicense(Future<XFile?> Function() capture) async {
+    state = state.copyWith(isLicenseLoading: true, clearError: true);
     try {
-      state = state.copyWith(isLicenseLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            driversLicenseFilePath: result.files.single.path,
-          ),
-          isLicenseLoading: false,
-        );
-      } else {
-        state = state.copyWith(isLicenseLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isLicenseLoading: false,
-        errorMessage: 'Failed to upload license: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(driversLicenseFilePath: photo.path),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture driver\'s license: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isLicenseLoading: false);
     }
   }
 
-  Future<void> uploadMotorcycleORCRImage() async {
+  Future<void> uploadMotorcycleORCRImage(
+    Future<XFile?> Function() capture,
+  ) async {
+    state = state.copyWith(isMotorcycleImageLoading: true, clearError: true);
     try {
-      state = state.copyWith(isMotorcycleImageLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            motorcycleORCRImagePath: result.files.single.path,
-          ),
-          isMotorcycleImageLoading: false,
-        );
-      } else {
-        state = state.copyWith(isMotorcycleImageLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isMotorcycleImageLoading: false,
-        errorMessage: 'Failed to upload OR/CR image: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(
+          motorcycleORCRImagePath: photo.path,
+        ),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture motorcycle OR/CR: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isMotorcycleImageLoading: false);
     }
   }
 
-  Future<void> uploadScannedORCR() async {
+  Future<void> uploadScannedORCR(Future<XFile?> Function() capture) async {
+    state = state.copyWith(isScannedORCRLoading: true, clearError: true);
     try {
-      state = state.copyWith(isScannedORCRLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx'],
-      );
-
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            scannedORCRFilePath: result.files.single.path,
-          ),
-          isScannedORCRLoading: false,
-        );
-      } else {
-        state = state.copyWith(isScannedORCRLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isScannedORCRLoading: false,
-        errorMessage: 'Failed to upload scanned OR/CR: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(scannedORCRFilePath: photo.path),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture OR/CR copy: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isScannedORCRLoading: false);
     }
   }
 
-  Future<void> uploadDigitalSignature() async {
+  Future<void> uploadDigitalSignature(Future<XFile?> Function() capture) async {
+    state = state.copyWith(isSignatureLoading: true, clearError: true);
     try {
-      state = state.copyWith(isSignatureLoading: true, clearError: true);
+      final photo = await capture();
+      if (!mounted || photo == null) return;
 
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
+      // The rider registration endpoint requires the signature as a PDF.
+      final image = pw.MemoryImage(await photo.readAsBytes());
+      final pdf = pw.Document()
+        ..addPage(pw.Page(build: (_) => pw.Center(child: pw.Image(image))));
+      final file = await File(
+        '${photo.path}.pdf',
+      ).writeAsBytes(await pdf.save());
+      if (!mounted) return;
 
-      if (result != null && result.files.single.path != null) {
-        state = state.copyWith(
-          documents: state.documents.copyWith(
-            digitalSignatureFilePath: result.files.single.path,
-          ),
-          isSignatureLoading: false,
-        );
-      } else {
-        state = state.copyWith(isSignatureLoading: false);
-      }
-    } catch (e) {
       state = state.copyWith(
-        isSignatureLoading: false,
-        errorMessage: 'Failed to upload signature: ${ApiErrorMapper.message(e)}',
+        documents: state.documents.copyWith(
+          digitalSignatureFilePath: file.path,
+        ),
       );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          errorMessage:
+              'Failed to capture signature: ${ApiErrorMapper.message(e)}',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isSignatureLoading: false);
     }
   }
 
@@ -411,7 +396,7 @@ class RegisterInfoNotifier extends StateNotifier<RegisterInfoState> {
     } else {
       state = state.copyWith(
         errorMessage:
-            'Please fill in all required fields and upload all documents',
+            'Please fill in all required fields and photograph all documents.',
       );
     }
   }
@@ -427,7 +412,7 @@ class RegisterInfoNotifier extends StateNotifier<RegisterInfoState> {
     if (!state.isFormValid) {
       state = state.copyWith(
         errorMessage:
-            'Please fill in all required fields and upload all documents',
+            'Please fill in all required fields and photograph all documents.',
       );
       return;
     }

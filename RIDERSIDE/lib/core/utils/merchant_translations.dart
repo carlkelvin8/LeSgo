@@ -2,6 +2,10 @@
 /// (see `context.tr`), so English screens stay unchanged and any string that is
 /// not listed here simply shows in English.
 const Map<String, String> merchantFilipinoLiterals = {
+  'Take a picture': 'Kumuha ng litrato',
+  'Retake photo': 'Kumuha ulit ng litrato',
+  'Keep all four corners visible and make sure the details are readable.':
+      'Ipakita ang apat na sulok at tiyaking malinaw ang mga detalye.',
   'Add Item': 'Magdagdag ng item',
   'In Stock': 'May stock',
   'Low Stock': 'Paubos na',

@@ -273,13 +273,22 @@ class _MerchantRegisterScreenState
                   context,
                   lensDirection: CameraLensDirection.back,
                   title: 'Valid ID',
-                  helpText: 'Keep all four corners visible and make sure the details are readable.',
+                  helpText:
+                      'Keep all four corners visible and make sure the details are readable.',
                 ),
               ),
-              onUploadDigitalSignature: controller.uploadDigitalSignature,
-              onUploadBarangayPermit: controller.uploadBarangayPermit,
-              onUploadMayorsPermit: controller.uploadMayorsPermit,
-              onUploadDtiPermit: controller.uploadDtiPermit,
+              onUploadDigitalSignature: () => controller.uploadDigitalSignature(
+                () => captureRegistrationDocument(context, 'Owner signature'),
+              ),
+              onUploadBarangayPermit: () => controller.uploadBarangayPermit(
+                () => captureRegistrationDocument(context, 'Barangay permit'),
+              ),
+              onUploadMayorsPermit: () => controller.uploadMayorsPermit(
+                () => captureRegistrationDocument(context, 'Mayor\'s permit'),
+              ),
+              onUploadDtiPermit: () => controller.uploadDtiPermit(
+                () => captureRegistrationDocument(context, 'DTI permit'),
+              ),
               isSelfieLoading: state.isSelfieLoading,
               isValidIdLoading: state.isValidIdLoading,
               isSignatureLoading: state.isSignatureLoading,
