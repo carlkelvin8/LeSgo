@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:lesgo/domain/entities/booking/leseat/order_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +18,10 @@ import 'package:lesgo/presentation/widgets/orders/cancel_order_dialog.dart';
 
 class _Orders implements OrderRemoteDataSource {
   int estimateCalls = 0;
+  final quotedValues = <double?>[];
+
+  /// When set, the next quote waits for it.
+  Completer<double?>? pending;
   @override
   Future<double?> getFareEstimateRaw({
     required int serviceId,
@@ -27,6 +35,10 @@ class _Orders implements OrderRemoteDataSource {
     double? orderValue,
   }) async {
     estimateCalls++;
+    quotedValues.add(orderValue);
+    final waiting = pending;
+    pending = null;
+    if (waiting != null) return waiting.future;
     return 55;
   }
 
@@ -55,10 +67,11 @@ class _Profile extends ProfileNotifier {
 }
 
 class _Restaurant extends RestaurantDetailNotifier {
-  _Restaurant() {
+  _Restaurant([List<OrderItem> items = const []]) {
     state = RestaurantDetailState(
       activeRestaurantId: '38',
       activeBranchId: 51,
+      cartItems: items,
     );
   }
 }
@@ -206,6 +219,90 @@ void main() {
 
     await notifier.selectBranch(34);
     expect(container.read(checkoutProvider).selectedBranchId, 34);
+  });
+
+  group('LesEat delivery fee follows the basket', () {
+    late _Orders orders;
+    late ProviderContainer container;
+    late CheckoutNotifier notifier;
+    CheckoutState state() => container.read(checkoutProvider);
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      orders = _Orders();
+      getIt.registerSingleton<OrderRemoteDataSource>(orders);
+      getIt.registerSingleton<PartnerRemoteDataSource>(
+        _Partners()
+          ..branches = const [
+            StoreBranch(
+              id: 51, name: 'Aparri', address: 'Aparri',
+              latitude: 18.36, longitude: 121.64,
+            ),
+          ],
+      );
+      getIt.registerSingleton<VoucherRemoteDataSource>(_Vouchers());
+      container = ProviderContainer(overrides: [
+        profileProvider.overrideWith((_) => _Profile()),
+        restaurantDetailProvider.overrideWith(
+          (_) => _Restaurant([
+            OrderItem(
+              id: 'a', name: 'Meal', imagePath: '',
+              price: 166.667, quantity: 3,
+            ),
+          ]),
+        ),
+      ]);
+      notifier = container.read(checkoutProvider.notifier);
+    });
+    tearDown(() async {
+      container.dispose();
+      await getIt.reset();
+    });
+
+    Future<void> open() async {
+      await notifier.initializeFromCart('Jollibee');
+      notifier.updateDeliveryAddress('Home', 18.37, 121.65, '', '');
+      await pumpEventQueue();
+    }
+
+    test('quotes for the basket value in centavos', () async {
+      await open();
+      expect(orders.quotedValues, [500]);
+      expect(state().hasValidDeliveryFee, isTrue);
+    });
+
+    test('quick quantity taps invalidate the fee and requote once', () async {
+      await open();
+      notifier.updateItemQuantity('a', 4);
+      notifier.updateItemQuantity('a', 6);
+      expect(state().hasValidDeliveryFee, isFalse);
+      expect(state().isLoadingFare, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(orders.quotedValues, [500, 1000]);
+      expect(state().hasValidDeliveryFee, isTrue);
+    });
+
+    test('a quote for the old basket cannot arrive late and win', () async {
+      await open();
+      final slow = orders.pending = Completer<double?>();
+      unawaited(notifier.refreshDeliveryFee());
+      await pumpEventQueue();
+      notifier.updateItemQuantity('a', 6);
+      slow.complete(41);
+      await pumpEventQueue();
+      expect(state().hasValidDeliveryFee, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(state().order!.deliveryFee, 55);
+    });
+
+    test('an emptied basket is not quoted', () async {
+      await open();
+      notifier.updateItemQuantity('a', 4);
+      notifier.removeItem('a');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(orders.quotedValues, [500]);
+      expect(state().isLoadingFare, isFalse);
+    });
   });
 
   group('CheckoutNotifier without a saved address', () {

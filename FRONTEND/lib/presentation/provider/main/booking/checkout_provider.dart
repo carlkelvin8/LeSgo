@@ -239,12 +239,22 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
   int _cartRevision = 0;
   int _initializeRequestId = 0;
 
+  /// Waits for quick quantity taps to settle before asking for a new fee.
+  Timer? _requoteTimer;
+
   CheckoutNotifier(this.ref) : super(CheckoutState());
+
+  @override
+  void dispose() {
+    _requoteTimer?.cancel();
+    super.dispose();
+  }
 
   /// Initialize order from cart data using the latest saved delivery address.
 
   Future<void> initializeFromCart(String restaurantName) async {
     if (state.isLoading) return;
+    _requoteTimer?.cancel();
     final requestId = ++_initializeRequestId;
     _cartRevision++;
     _voucherRequestId++;
@@ -422,6 +432,7 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
   }
 
   Future<void> refreshDeliveryFee() async {
+    _requoteTimer?.cancel();
     final current = state.order;
     if (current == null) return;
     if (!state.hasValidPickupLocation ||
@@ -477,6 +488,7 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
         pickupLng: state.pickupLng,
         dropoffLat: state.dropoffLat,
         dropoffLng: state.dropoffLng,
+        orderValue: Money.toCentavos(current.subtotal),
       );
       if (!mounted || requestId != _fareRequestId) return;
       final normalized = _normalizeDeliveryFee(fee);
@@ -559,6 +571,7 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
       isValidatingVoucher: false,
       clearVoucherError: true,
     );
+    _requoteForBasket();
     if (code != null &&
         code.isNotEmpty &&
         state.hasValidDeliveryFee &&
@@ -567,7 +580,28 @@ class CheckoutNotifier extends StateNotifier<CheckoutState> {
     }
   }
 
+  /// The API's service fee grows with the basket, so a fee quoted for the
+  /// previous basket no longer holds. The voucher is rechecked with the new fee.
+  void _requoteForBasket() {
+    _requoteTimer?.cancel();
+    ++_fareRequestId;
+    final canQuote =
+        state.order!.items.isNotEmpty &&
+        state.hasValidPickupLocation &&
+        state.hasValidDropoffLocation;
+    state = state.copyWith(
+      hasValidDeliveryFee: false,
+      isLoadingFare: canQuote,
+    );
+    if (!canQuote) return;
+    _requoteTimer = Timer(
+      const Duration(milliseconds: 600),
+      refreshDeliveryFee,
+    );
+  }
+
   void resetCheckout() {
+    _requoteTimer?.cancel();
     state = CheckoutState();
   }
 
