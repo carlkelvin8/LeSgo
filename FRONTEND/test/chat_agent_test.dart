@@ -401,22 +401,31 @@ void main() {
       expect(find.textContaining('was cancelled'), findsOneWidget);
     });
 
-    testWidgets('reading a reply aloud sends it to device speech', (
+    testWidgets('Android chat read-aloud uses boosted playback', (
       tester,
     ) async {
-      const channel = MethodChannel('flutter_tts');
-      final spoken = <String>[];
+      const channel = MethodChannel('com.lesgo.app/lesly_audio');
+      const deviceSpeech = MethodChannel('flutter_tts');
+      final playback = <MethodCall>[];
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'speak') spoken.add(call.arguments as String);
+        playback.add(call);
+        return true;
+      });
+      messenger.setMockMethodCallHandler(deviceSpeech, (call) async {
+        expect(call.method, 'stop');
         return 1;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(deviceSpeech, null);
+      });
 
       await openChat(tester, []);
       await tester.tap(find.byTooltip('Read Lesly reply aloud'));
       await tester.pump();
-      expect(spoken.single, contains('Lesly'));
+      expect(playback.single.method, 'speak');
+      expect(playback.single.arguments['text'], contains('Lesly'));
     });
 
     testWidgets('Place an order offers all five services', (tester) async {

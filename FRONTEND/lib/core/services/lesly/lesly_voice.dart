@@ -6,6 +6,8 @@ import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'lesly_playback.dart';
+
 /// Lesly's ears and voice: on-device speech recognition and text-to-speech.
 ///
 /// One recogniser is shared by the wake-word loop and by normal listening, so
@@ -17,10 +19,13 @@ class LeslyVoice {
 
   final SpeechToText _speech;
   final FlutterTts _tts;
+  late final _playback = LeslyPlayback(_tts);
 
   bool _ready = false;
   bool _ttsReady = false;
   String _localeId = 'en_US';
+  String? _speechLocale;
+  String? _speechVoice;
 
   /// Called when the recogniser stops on its own ("done"/"notListening").
   VoidCallback? onStopped;
@@ -44,7 +49,10 @@ class LeslyVoice {
             }
           },
           onError: (SpeechRecognitionError e) {
-            onError?.call(e.errorMsg, permanent: e.permanent && _isPermissionError(e.errorMsg));
+            onError?.call(
+              e.errorMsg,
+              permanent: e.permanent && _isPermissionError(e.errorMsg),
+            );
           },
         );
       } catch (e) {
@@ -53,7 +61,9 @@ class LeslyVoice {
       }
       if (_ready) {
         final locales = await _speech.locales();
-        final wanted = filipino ? ['fil_PH', 'tl_PH', 'en_PH'] : ['en_US', 'en_PH'];
+        final wanted = filipino
+            ? ['fil_PH', 'tl_PH', 'en_PH']
+            : ['en_US', 'en_PH'];
         for (final id in wanted) {
           if (locales.any((l) => l.localeId == id)) {
             _localeId = id;
@@ -67,28 +77,20 @@ class LeslyVoice {
   }
 
   static bool _isPermissionError(String msg) =>
-      msg.contains('permission') || msg.contains('not_allowed') || msg.contains('denied');
+      msg.contains('permission') ||
+      msg.contains('not_allowed') ||
+      msg.contains('denied');
 
   Future<void> _initTts({required bool filipino}) async {
     if (_ttsReady) return;
     _ttsReady = true;
+    final locale = filipino ? 'fil-PH' : 'en-US';
+    _speechLocale = locale;
     try {
-      await _tts.awaitSpeakCompletion(true);
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        // Play through the speaker and keep the mic usable right after speaking.
-        await _tts.setSharedInstance(true);
-        await _tts.setIosAudioCategory(
-          IosTextToSpeechAudioCategory.playAndRecord,
-          [
-            IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
-            IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-            IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
-          ],
-          IosTextToSpeechAudioMode.voicePrompt,
-        );
-      }
-      await _tts.setLanguage(filipino ? 'fil-PH' : 'en-US');
-      await _tts.setSpeechRate(defaultTargetPlatform == TargetPlatform.iOS ? 0.52 : 0.95);
+      await _tts.setLanguage(locale);
+      await _tts.setSpeechRate(
+        defaultTargetPlatform == TargetPlatform.iOS ? 0.52 : 0.95,
+      );
       await _tts.setPitch(1.05);
       await _pickNaturalVoice(filipino: filipino);
     } catch (e) {
@@ -104,15 +106,26 @@ class LeslyVoice {
       for (final v in raw)
         if (v is Map) v.map((k, val) => MapEntry('$k', '$val')),
     ];
-    final locales = filipino ? ['fil-PH', 'en-US'] : ['en-US', 'en-GB', 'en-AU'];
-    const preferred = ['Ava', 'Samantha', 'Zoe', 'Allison', 'Susan', 'Karen', 'Serena'];
+    final locales = filipino
+        ? ['fil-PH', 'en-US']
+        : ['en-US', 'en-GB', 'en-AU'];
+    const preferred = [
+      'Ava',
+      'Samantha',
+      'Zoe',
+      'Allison',
+      'Susan',
+      'Karen',
+      'Serena',
+    ];
     Map<String, String>? pick;
     for (final locale in locales) {
       final inLocale = voices.where((v) => v['locale'] == locale).toList();
       if (inLocale.isEmpty) continue;
       int score(Map<String, String> v) {
         final name = v['name'] ?? '';
-        final quality = '${v['quality'] ?? ''}${v['identifier'] ?? ''}'.toLowerCase();
+        final quality = '${v['quality'] ?? ''}${v['identifier'] ?? ''}'
+            .toLowerCase();
         var s = 0;
         if (quality.contains('premium')) s += 4;
         if (quality.contains('enhanced')) s += 3;
@@ -128,6 +141,8 @@ class LeslyVoice {
     }
     if (pick != null && pick['name'] != null && pick['locale'] != null) {
       await _tts.setVoice({'name': pick['name']!, 'locale': pick['locale']!});
+      _speechVoice = pick['name'];
+      _speechLocale = pick['locale'];
     }
   }
 
@@ -141,7 +156,7 @@ class LeslyVoice {
     if (_speech.isListening) await _speech.stop();
     // Never start the recogniser while Lesly is still talking, and let the
     // audio route switch from speaker output back to the microphone.
-    await _tts.stop();
+    await _playback.stop();
     await Future<void>.delayed(const Duration(milliseconds: 250));
     await _speech.listen(
       onResult: (SpeechRecognitionResult r) =>
@@ -172,8 +187,13 @@ class LeslyVoice {
         .trim();
     if (clean.isEmpty) return;
     try {
-      await _tts.stop();
-      await _tts.speak(clean);
+      await _playback.speak(
+        clean,
+        locale: _speechLocale,
+        voice: _speechVoice,
+        rate: 0.95,
+        pitch: 1.05,
+      );
     } catch (e) {
       debugPrint('Lesly could not speak: $e');
     }
@@ -181,7 +201,7 @@ class LeslyVoice {
 
   Future<void> stopSpeaking() async {
     try {
-      await _tts.stop();
+      await _playback.stop();
     } catch (_) {}
   }
 }

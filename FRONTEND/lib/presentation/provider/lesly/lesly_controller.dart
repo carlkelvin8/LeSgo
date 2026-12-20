@@ -290,9 +290,7 @@ class LeslyController extends StateNotifier<LeslyState> {
     );
     await _stopWake();
     await _voice.stopSpeaking();
-    // Set up the audio session once, before Lesly says anything. Speaking
-    // first and configuring the session while the voice was still playing
-    // deadlocked CoreAudio and the app was killed.
+    // Configure the synthesizer before the first reply.
     await _ensureVoice();
     if (!mounted) return;
     if (initialRequest != null && initialRequest.trim().isNotEmpty) {

@@ -8,6 +8,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import '../../../../core/constants/routers/app_router.dart';
 import '../../../../core/constants/routers/main/main_routes.dart';
+import '../../../../core/services/lesly/lesly_playback.dart';
 import '../../../../core/utils/responsive_utils.dart';
 import '../../../../core/utils/snackbar_utils.dart';
 import '../../../provider/main/support/customer_service_chat_provider.dart';
@@ -27,7 +28,7 @@ class _CustomerServiceChatScreenState
     extends ConsumerState<CustomerServiceChatScreen> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
-  FlutterTts? _speech;
+  LeslyPlayback? _speech;
   int _speechRequest = 0;
   String? _spokenMessageId;
   Timer? _speakTimer;
@@ -133,16 +134,12 @@ class _CustomerServiceChatScreenState
     }
 
     final request = ++_speechRequest;
-    final speech = _speech ??= FlutterTts();
+    final speech = _speech ??= LeslyPlayback(FlutterTts());
     _wake();
     setState(() => _spokenMessageId = message.id);
     try {
-      await speech.stop();
-      if (!mounted || request != _speechRequest) return;
-      await speech.awaitSpeakCompletion(true);
-      if (!mounted || request != _speechRequest) return;
       final result = await speech.speak(message.text.replaceAll('• ', ''));
-      if (result != 1) throw StateError('Speech could not play');
+      if (!result) throw StateError('Speech could not play');
     } catch (_) {
       if (mounted && request == _speechRequest) {
         SnackBarUtils.showError(
