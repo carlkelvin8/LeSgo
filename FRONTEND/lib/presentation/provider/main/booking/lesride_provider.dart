@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'lesride_location_provider.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 import '../../../../core/utils/snackbar_utils.dart';
 import '../../../../core/constants/routers/app_router.dart';
 import '../../../../core/constants/routers/booking/booking_routes.dart';
@@ -422,15 +423,21 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
       clearFareError: true,
     );
 
-    final result = await getIt<OrderRemoteDataSource>().getFareBreakdownFull(
-      serviceId: BookingServiceIds.lesride,
-      estimatedDistanceM: (distanceKm * 1000).round(),
-      pickupLat: pickup.latitude,
-      pickupLng: pickup.longitude,
-      dropoffLat: dropoff.latitude,
-      dropoffLng: dropoff.longitude,
-      vehicleType: selectedVehicle.code,
-    );
+    FareBreakdownResult? result;
+    var failure = 'Unable to calculate the fare. Please try again.';
+    try {
+      result = await getIt<OrderRemoteDataSource>().getFareBreakdownFull(
+        serviceId: BookingServiceIds.lesride,
+        estimatedDistanceM: (distanceKm * 1000).round(),
+        pickupLat: pickup.latitude,
+        pickupLng: pickup.longitude,
+        dropoffLat: dropoff.latitude,
+        dropoffLng: dropoff.longitude,
+        vehicleType: selectedVehicle.code,
+      );
+    } catch (e) {
+      failure = ApiErrorMapper.message(e, fallbackEn: failure);
+    }
 
     if (!_isCurrentFareRequest(
       requestId,
@@ -451,7 +458,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
         result.distanceKm <= 0) {
       state = state.copyWith(
         isLoadingFare: false,
-        fareError: 'Unable to calculate the fare. Please try again.',
+        fareError: failure,
       );
       return false;
     }

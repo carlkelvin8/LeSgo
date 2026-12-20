@@ -80,7 +80,8 @@ class LesgoState {
   final bool isBooking;
   final FareBreakdownResult? fareEstimate;
   final bool isLoadingFare;
-  final bool fareError;
+  /// Why there is no fare; null while there is nothing to report.
+  final String? fareError;
   final String pickupNotes;
   final String dropoffNotes;
 
@@ -101,7 +102,7 @@ class LesgoState {
     this.isBooking = false,
     this.fareEstimate,
     this.isLoadingFare = false,
-    this.fareError = false,
+    this.fareError,
     this.pickupNotes = '',
     this.dropoffNotes = '',
   });
@@ -128,7 +129,8 @@ class LesgoState {
     FareBreakdownResult? fareEstimate,
     bool clearFareEstimate = false,
     bool? isLoadingFare,
-    bool? fareError,
+    String? fareError,
+    bool clearFareError = false,
     String? pickupNotes,
     String? dropoffNotes,
   }) {
@@ -158,7 +160,7 @@ class LesgoState {
           ? null
           : (fareEstimate ?? this.fareEstimate),
       isLoadingFare: isLoadingFare ?? this.isLoadingFare,
-      fareError: fareError ?? this.fareError,
+      fareError: clearFareError ? null : (fareError ?? this.fareError),
       pickupNotes: pickupNotes ?? this.pickupNotes,
       dropoffNotes: dropoffNotes ?? this.dropoffNotes,
     );
@@ -177,7 +179,15 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
   static const double _sheetDefault =
       0.28; // Default initial size - shows more map
 
-  LesgoNotifier(this._ref) : super(LesgoState());
+  LesgoNotifier(this._ref) : super(LesgoState()) {
+    // A fare belongs to the endpoints it was quoted for.
+    _ref.listen<LesgoLocationState>(lesgoLocationProvider, (previous, next) {
+      if (previous?.pickupLocation != next.pickupLocation ||
+          previous?.destinationLocation != next.destinationLocation) {
+        _invalidateFare();
+      }
+    });
+  }
 
   /// Bumped whenever a fare request starts or the inputs are invalidated so a
   /// slower, older response cannot overwrite a newer one.
@@ -188,6 +198,15 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
   void dispose() {
     _weightDebounce?.cancel();
     super.dispose();
+  }
+
+  void _invalidateFare() {
+    _fareSeq++;
+    state = state.copyWith(
+      clearFareEstimate: true,
+      isLoadingFare: false,
+      clearFareError: true,
+    );
   }
 
   void setItemDescription(String value) {
@@ -210,9 +229,11 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
     if (value == state.itemWeight) return;
     state = state.copyWith(itemWeight: value);
     _weightDebounce?.cancel();
+    _invalidateFare();
     final loc = _ref.read(lesgoLocationProvider);
     if (loc.pickupLocation == null || loc.destinationLocation == null) return;
     if (!LesgoBookingRules.isWeightValid(value)) return;
+    state = state.copyWith(isLoadingFare: true);
     _weightDebounce = Timer(const Duration(milliseconds: 600), () {
       if (mounted) fetchFareEstimate();
     });
@@ -269,7 +290,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
       paymentMethod: 'cash',
       pickupNotes: '',
       dropoffNotes: '',
-      fareError: false,
+      clearFareError: true,
       isLoadingFare: false,
       isBooking: false,
     );
@@ -522,21 +543,23 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
     print('🔍 LesGo: confirmSelection completed');
   }
 
-  /// Fetches the full fare breakdown from the estimate API.
-  Future<void> fetchFareEstimate() async {
+  /// Fetches the full fare breakdown from the estimate API. Returns whether a
+  /// fare for the current endpoints and weight is now in [LesgoState].
+  Future<bool> fetchFareEstimate() async {
     final locationState = _ref.read(lesgoLocationProvider);
     final pickup = locationState.pickupLocation;
     final dropoff = locationState.destinationLocation;
-    if (pickup == null || dropoff == null) return;
+    if (pickup == null || dropoff == null) return false;
     if (!LesgoBookingRules.isWeightValid(state.itemWeight)) {
       state = state.copyWith(isLoadingFare: false, clearFareEstimate: true);
-      return;
+      return false;
     }
 
     final seq = ++_fareSeq;
-    state = state.copyWith(isLoadingFare: true, fareError: false);
+    state = state.copyWith(isLoadingFare: true, clearFareError: true);
 
     FareBreakdownResult? result;
+    var failure = "Couldn't estimate the fare.";
     try {
       result = await _orderDataSource.getFareBreakdownFull(
         serviceId: BookingServiceIds.lesgo,
@@ -547,29 +570,38 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
         dropoffLng: dropoff.longitude,
         estimatedWeightKg: LesgoBookingRules.parseWeightKg(state.itemWeight),
       );
-    } catch (_) {
+    } catch (e) {
+      failure = ApiErrorMapper.message(
+        e,
+        fallbackEn: failure,
+        fallbackTl: 'Hindi makuha ang pamasahe.',
+      );
+    }
+    if (!mounted || seq != _fareSeq) return false;
+    if (result != null && (!result.total.isFinite || result.total <= 0)) {
       result = null;
     }
-    if (!mounted || seq != _fareSeq) return;
 
     state = state.copyWith(
       fareEstimate: result,
       clearFareEstimate: result == null,
       isLoadingFare: false,
-      fareError: result == null,
+      fareError: result == null ? failure : null,
     );
+    return result != null;
   }
 
   /// Auto-fetch route and fare when both locations are available (from saved addresses).
-  Future<void> _autoFetchRouteAndFare() async {
+  Future<bool> _autoFetchRouteAndFare() async {
     final locationState = _ref.read(lesgoLocationProvider);
     if (locationState.pickupLocation != null &&
         locationState.destinationLocation != null) {
       await _ref
           .read(lesgoLocationProvider.notifier)
           .fetchRouteIfBothSet(forceAllow: true);
-      await fetchFareEstimate();
+      return fetchFareEstimate();
     }
+    return false;
   }
 
   Future<void> focusOn(LatLng? target) async {
@@ -585,9 +617,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
     state = state.copyWith(itemDescription: value);
   }
 
-  void updateItemWeight(String value) {
-    state = state.copyWith(itemWeight: value);
-  }
+  void updateItemWeight(String value) => setItemWeight(value);
 
   void updatePaymentMethod(String method) {
     state = state.copyWith(paymentMethod: method);
@@ -674,7 +704,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
         locationState.destinationLocation != null;
   }
 
-  void selectPickupAddress(AddressDto address) {
+  Future<void> selectPickupAddress(AddressDto address) async {
     print(
       '🔍 LesGo: selectPickupAddress called with: ${address.addressLine1} (${address.latitude}, ${address.longitude})',
     );
@@ -683,18 +713,19 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
       selectedPickupAddress: address,
       clearFareEstimate: true,
       isLoadingFare: false,
-      fareError: false,
+      clearFareError: true,
     );
     final coords = BookingGeoUtils.resolveCoords(
       lat: address.latitude,
       lng: address.longitude,
     );
     final locationNotifier = _ref.read(lesgoLocationProvider.notifier);
-    locationNotifier.updatePickupWithAddress(
+    await locationNotifier.updatePickupWithAddress(
       coords,
       address.addressLine1,
       null,
     );
+    if (!mounted) return;
     print(
       '🔍 LesGo: After updatePickupWithAddress, pickupLocation: ${_ref.read(lesgoLocationProvider).pickupLocation}',
     );
@@ -702,7 +733,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
     _autoFetchRouteAndFare();
   }
 
-  void selectDropoffAddress(AddressDto address) {
+  Future<void> selectDropoffAddress(AddressDto address) async {
     print(
       '🔍 LesGo: selectDropoffAddress called with: ${address.addressLine1} (${address.latitude}, ${address.longitude})',
     );
@@ -711,18 +742,19 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
       selectedDropoffAddress: address,
       clearFareEstimate: true,
       isLoadingFare: false,
-      fareError: false,
+      clearFareError: true,
     );
     final coords = BookingGeoUtils.resolveCoords(
       lat: address.latitude,
       lng: address.longitude,
     );
     final locationNotifier = _ref.read(lesgoLocationProvider.notifier);
-    locationNotifier.updateDestinationWithAddress(
+    await locationNotifier.updateDestinationWithAddress(
       coords,
       address.addressLine1,
       null,
     );
+    if (!mounted) return;
     print(
       '🔍 LesGo: After updateDestinationWithAddress, destinationLocation: ${_ref.read(lesgoLocationProvider).destinationLocation}',
     );
@@ -872,6 +904,21 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
         return;
       }
 
+      // The customer must have seen the price they are agreeing to.
+      final quotedFare = state.fareEstimate;
+      if (quotedFare == null) {
+        final ready = await _autoFetchRouteAndFare();
+        if (!context.mounted) return;
+        SnackBarUtils.showWarning(
+          context,
+          ready
+              ? 'Your fare is ready. Check the total, then tap Book again.'
+              : '${state.fareError ?? "Couldn't estimate the fare."} '
+                    'Your booking was not placed.',
+        );
+        return;
+      }
+
       final pickup = updatedLocationState.pickupLocation!;
       final dropoff = updatedLocationState.destinationLocation!;
 
@@ -969,35 +1016,14 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
           }
           if (!context.mounted) return;
 
-          // Client-side wallet pre-check only when we have a real quote; if
-          // the estimate is unavailable the server decides on createOrder.
-          double? estimatedFare;
-          try {
-            estimatedFare = await orderDataSource.getFareEstimateRaw(
-              serviceId: BookingServiceIds.lesgo,
-              estimatedDistanceM: createOrderRequest.estimatedDistanceM,
-              pickupLat: pickup.latitude,
-              pickupLng: pickup.longitude,
-              dropoffLat: dropoff.latitude,
-              dropoffLng: dropoff.longitude,
-              estimatedWeightKg: weightKg,
-            );
-          } catch (_) {
-            estimatedFare = null;
-          }
-
-          if (estimatedFare != null && estimatedFare > 0) {
-            final payableFare = estimatedFare - state.discount;
-            final walletAmount = payableFare > 0 ? payableFare : 0.0;
-
-            final walletOk = await validateWalletBalanceForOrder(
-              _ref,
-              amount: walletAmount,
-              paymentMethod: state.paymentMethod,
-              context: context,
-            );
-            if (!walletOk) return;
-          }
+          final payableFare = quotedFare.total - state.discount;
+          final walletOk = await validateWalletBalanceForOrder(
+            _ref,
+            amount: payableFare > 0 ? payableFare : 0.0,
+            paymentMethod: state.paymentMethod,
+            context: context,
+          );
+          if (!walletOk) return;
 
           print('🔵 LesGo: Creating order with API...');
           final response = await orderDataSource.createOrder(

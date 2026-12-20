@@ -19,10 +19,10 @@ class LesgoFareSummary extends ConsumerWidget {
     final fare = ref.watch(lesgoProvider.select((s) => s.fareEstimate));
     final discount = ref.watch(lesgoProvider.select((s) => s.discount));
 
-    final hasError = ref.watch(lesgoProvider.select((s) => s.fareError));
+    final error = ref.watch(lesgoProvider.select((s) => s.fareError));
 
     // Don't render anything if we haven't fetched yet (and nothing failed)
-    if (fare == null && !isLoading && !hasError) return const SizedBox.shrink();
+    if (fare == null && !isLoading && error == null) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,14 +36,18 @@ class LesgoFareSummary extends ConsumerWidget {
           child: isLoading
               ? _buildLoadingState(context)
               : fare == null
-              ? _buildErrorState(context, ref)
+              ? _buildErrorState(
+                  context,
+                  ref,
+                  error ?? "Couldn't estimate the fare.",
+                )
               : _buildFareDetails(context, fare, discount),
         ),
       ],
     );
   }
 
-  Widget _buildErrorState(BuildContext context, WidgetRef ref) {
+  Widget _buildErrorState(BuildContext context, WidgetRef ref, String message) {
     return Row(
       children: [
         Icon(
@@ -54,7 +58,7 @@ class LesgoFareSummary extends ConsumerWidget {
         SizedBox(width: ResponsiveUtils.spacing(context, 8)),
         Expanded(
           child: Text(
-            "Couldn't estimate the fare.",
+            message,
             style: TextStyle(
               fontFamily: 'TT Fors',
               fontSize: ResponsiveUtils.fontSize(context, 13),
