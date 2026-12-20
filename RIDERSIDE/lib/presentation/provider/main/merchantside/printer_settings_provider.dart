@@ -16,6 +16,12 @@ class PrinterSettingsState {
   final List<PrinterDevice> discoveredDevices;
   final bool isScanning;
 
+  /// The last scan finished (so an empty list means "none paired").
+  final bool hasScanned;
+
+  /// A permission was refused for good: show an "Open Settings" button.
+  final bool needsPermissionSettings;
+
   const PrinterSettingsState({
     this.isAutoPrintEnabled = false,
     this.connectedAddress,
@@ -25,6 +31,8 @@ class PrinterSettingsState {
     this.lastError,
     this.discoveredDevices = const [],
     this.isScanning = false,
+    this.hasScanned = false,
+    this.needsPermissionSettings = false,
   });
 
   bool get hasSavedPrinter =>
@@ -39,6 +47,8 @@ class PrinterSettingsState {
     String? lastError,
     List<PrinterDevice>? discoveredDevices,
     bool? isScanning,
+    bool? hasScanned,
+    bool? needsPermissionSettings,
     bool clearError = false,
     bool clearSavedPrinter = false,
   }) {
@@ -53,16 +63,21 @@ class PrinterSettingsState {
       lastError: clearError ? null : (lastError ?? this.lastError),
       discoveredDevices: discoveredDevices ?? this.discoveredDevices,
       isScanning: isScanning ?? this.isScanning,
+      hasScanned: hasScanned ?? this.hasScanned,
+      needsPermissionSettings: needsPermissionSettings ??
+          (clearError ? false : this.needsPermissionSettings),
     );
   }
 }
 
 class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
-  PrinterSettingsNotifier() : super(const PrinterSettingsState()) {
+  PrinterSettingsNotifier({PrinterService? printer})
+      : _printer = printer ?? PrinterService(),
+        super(const PrinterSettingsState()) {
     _loadSaved();
   }
 
-  final PrinterService _printer = PrinterService();
+  final PrinterService _printer;
 
   Future<void> _loadSaved() async {
     final prefs = await SharedPreferences.getInstance();
@@ -72,6 +87,7 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
 
     final savedAddress = (address != null && address.isNotEmpty) ? address : null;
 
+    if (!mounted) return;
     state = state.copyWith(
       connectedAddress: savedAddress,
       connectedName: (name != null && name.isNotEmpty) ? name : null,
@@ -103,7 +119,12 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
 
     state = state.copyWith(isConnecting: true, clearError: silent);
     try {
-      final ok = await _printer.connect(address);
+      // Background reconnects never ask for permission (no surprise dialogs);
+      // the merchant's own Reconnect tap may.
+      final ok = silent
+          ? await _printer.connectQuietly(address)
+          : await _printer.connect(address);
+      if (!mounted) return ok;
       state = state.copyWith(
         isConnecting: false,
         isLiveConnected: ok,
@@ -114,12 +135,22 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
                 : 'Could not reconnect to printer. Check Bluetooth and try again.'),
       );
       return ok;
-    } catch (e) {
-      debugPrint('Printer reconnect error: $e');
+    } on PrinterUnavailableException catch (e) {
+      if (!mounted) return false;
       state = state.copyWith(
         isConnecting: false,
         isLiveConnected: false,
-        lastError: silent ? null : 'Reconnection error: $e',
+        lastError: silent ? null : e.message,
+        needsPermissionSettings: !silent && e.openSettings,
+      );
+      return false;
+    } catch (e) {
+      debugPrint('Printer reconnect error: $e');
+      if (!mounted) return false;
+      state = state.copyWith(
+        isConnecting: false,
+        isLiveConnected: false,
+        lastError: silent ? null : 'Could not reconnect to the printer. Make sure it is on and nearby.',
       );
       return false;
     }
@@ -132,20 +163,38 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
   }
 
   Future<void> scanDevices() async {
+    if (state.isScanning) return;
     state = state.copyWith(isScanning: true, clearError: true);
     try {
       final devices = await _printer.getAllBondedDevices();
+      if (!mounted) return;
       state = state.copyWith(
         isScanning: false,
+        hasScanned: true,
         discoveredDevices: devices,
       );
-    } catch (e) {
+    } on PrinterUnavailableException catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isScanning: false,
-        lastError: 'Failed to scan: $e',
+        hasScanned: true,
+        discoveredDevices: const [],
+        lastError: e.message,
+        needsPermissionSettings: e.openSettings,
+      );
+    } catch (e) {
+      debugPrint('Printer scan error: $e');
+      if (!mounted) return;
+      state = state.copyWith(
+        isScanning: false,
+        hasScanned: true,
+        lastError: 'Could not scan for printers. Check that Bluetooth is on.',
       );
     }
   }
+
+  /// Opens the app's page in phone Settings to allow a refused permission.
+  Future<void> openPermissionSettings() => _printer.openPermissionSettings();
 
   Future<bool> connect(String address, String name) async {
     state = state.copyWith(isConnecting: true, clearError: true);
@@ -166,14 +215,22 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
       state = state.copyWith(
         isConnecting: false,
         isLiveConnected: false,
-        lastError: 'Failed to connect to printer',
+        lastError: 'Could not connect. Make sure the printer is on and nearby.',
+      );
+      return false;
+    } on PrinterUnavailableException catch (e) {
+      state = state.copyWith(
+        isConnecting: false,
+        isLiveConnected: false,
+        lastError: e.message,
+        needsPermissionSettings: e.openSettings,
       );
       return false;
     } catch (e) {
       state = state.copyWith(
         isConnecting: false,
         isLiveConnected: false,
-        lastError: 'Connection error: $e',
+        lastError: 'Could not connect to the printer. Try again.',
       );
       return false;
     }
@@ -190,10 +247,19 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
 
   Future<bool> testPrint() async {
     state = state.copyWith(clearError: true);
-    if (!await ensureConnectedForPrinting()) {
-      state = state.copyWith(
-        lastError: 'Printer not connected. Tap Reconnect or connect again.',
-      );
+    if (!state.hasSavedPrinter) {
+      state = state.copyWith(lastError: 'Connect a printer first.');
+      return false;
+    }
+    // The merchant tapped Test Print, so asking for permission is expected.
+    final connected = (state.isLiveConnected && _printer.isConnected) ||
+        await reconnectSavedPrinter();
+    if (!connected) {
+      if (state.lastError == null) {
+        state = state.copyWith(
+          lastError: 'Printer not connected. Tap Reconnect or connect again.',
+        );
+      }
       return false;
     }
 
@@ -209,7 +275,7 @@ class PrinterSettingsNotifier extends StateNotifier<PrinterSettingsState> {
     } catch (e) {
       state = state.copyWith(
         isLiveConnected: false,
-        lastError: 'Print error: $e',
+        lastError: 'Could not print. Check the printer and try again.',
       );
       return false;
     }

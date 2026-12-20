@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\AutoAssignDriverJob;
 use App\Jobs\NotifyNearbyDriversNewOrderJob;
+use App\Jobs\ProcessPaymentWebhookEventJob;
 use App\Jobs\ProcessPaymentWebhookJob;
 use App\Models\Order;
 use App\Models\Payment;
@@ -47,7 +48,8 @@ class WebhookTest extends TestCase
             'status' => 'PAID',
         ], ['X-CALLBACK-TOKEN' => 'correct-token'])->assertStatus(200);
 
-        Queue::assertPushed(ProcessPaymentWebhookJob::class);
+        Queue::assertPushed(ProcessPaymentWebhookEventJob::class);
+        $this->assertDatabaseHas('payment_webhook_events', ['provider' => 'xendit', 'status' => 'received']);
     }
 
     public function test_xendit_webhook_rejected_with_wrong_token(): void
@@ -69,7 +71,8 @@ class WebhookTest extends TestCase
             'status' => 'PAID',
         ], ['X-CALLBACK-TOKEN' => 'correct-token'])->assertStatus(200);
 
-        Queue::assertPushed(ProcessPaymentWebhookJob::class);
+        Queue::assertPushed(ProcessPaymentWebhookEventJob::class);
+        $this->assertDatabaseHas('payment_webhook_events', ['provider' => 'xendit', 'status' => 'received']);
     }
 
     public function test_webhook_job_marks_payment_as_paid(): void
@@ -110,6 +113,32 @@ class WebhookTest extends TestCase
         $this->assertSame('paid', $payment->order->fresh()->payment_status);
         Queue::assertPushed(NotifyNearbyDriversNewOrderJob::class, 1);
         Queue::assertPushed(AutoAssignDriverJob::class, 1);
+    }
+
+    public function test_paid_webhook_alerts_the_merchant_once_for_a_partner_order(): void
+    {
+        Queue::fake();
+        $payment = $this->createPendingPayment();
+        $owner = \App\Models\User::factory()->create(['role' => 'partner_admin']);
+        $partner = \App\Models\Partner::factory()->create(['user_id' => $owner->id]);
+        $payment->order()->update(['payment_method' => 'xendit', 'payment_status' => 'pending', 'partner_id' => $partner->id]);
+        $event = ['id' => 'inv_test_123', 'status' => 'PAID', 'amount' => 100, 'currency' => 'PHP'];
+
+        (new ProcessPaymentWebhookJob('xendit', $event))->handle();
+        (new ProcessPaymentWebhookJob('xendit', $event))->handle(); // replayed callback
+
+        Queue::assertPushed(\App\Jobs\NotifyMerchantNewOrderJob::class, 1);
+    }
+
+    public function test_paid_webhook_does_not_alert_a_merchant_for_a_non_partner_order(): void
+    {
+        Queue::fake();
+        $payment = $this->createPendingPayment();
+        $payment->order()->update(['payment_method' => 'xendit', 'payment_status' => 'pending', 'partner_id' => null]);
+
+        (new ProcessPaymentWebhookJob('xendit', ['id' => 'inv_test_123', 'status' => 'PAID', 'amount' => 100, 'currency' => 'PHP']))->handle();
+
+        Queue::assertNotPushed(\App\Jobs\NotifyMerchantNewOrderJob::class);
     }
 
     public function test_paid_webhook_with_mismatched_amount_is_rejected(): void

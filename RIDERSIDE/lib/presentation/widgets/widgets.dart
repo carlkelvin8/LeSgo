@@ -70,7 +70,7 @@ export 'main/merchantside/orders/merchant_order_filter_chip.dart';
 export 'main/merchantside/orders/merchant_order_card.dart';
 export 'main/merchantside/orders/merchant_order_status_panel.dart';
 export 'main/merchantside/menu/merchant_food_category_chip.dart';
-export 'main/merchantside/merchant_menu_expandable_fab.dart';
+export 'main/merchantside/merchant_menu_add_fab.dart';
 export 'main/merchantside/menu/add_category/merchant_category_image_upload_section.dart';
 export 'main/merchantside/menu/add_category/merchant_category_live_preview_section.dart';
 export 'main/merchantside/menu/add_category/merchant_pro_tip_section.dart';

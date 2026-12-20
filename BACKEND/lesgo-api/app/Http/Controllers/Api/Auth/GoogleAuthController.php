@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\RegistrationPhoneProof;
+use Illuminate\Validation\ValidationException;
 use App\Services\AuthenticationService;
 use App\Services\AuditLogger;
 use App\Services\TwoFactorAuthService;
@@ -36,6 +38,8 @@ class GoogleAuthController extends Controller
             'id_token'    => 'required|string',
             'device_name' => 'nullable|string|max:100',
             'auth_mode' => 'nullable|string|in:login,signup',
+            'phone_number' => 'nullable|string|max:20',
+            'phone_verification_token' => 'nullable|string|size:64',
             'two_factor_code' => ['nullable', 'string', 'regex:/^(?:\d{6}|[A-Za-z0-9]{8})$/'],
         ]);
 
@@ -57,23 +61,30 @@ class GoogleAuthController extends Controller
 
         // ── Find or create user ───────────────────────────────────────────────
         try {
-            $user = DB::transaction(function () use ($googleUser, $authMode) {
+            $user = DB::transaction(function () use ($googleUser, $authMode, $request) {
                 $columns = array_fill_keys(Schema::getColumnListing('users'), true);
+                $googleId = $googleUser['sub'] ?? null;
+                $existingByGoogleId = isset($columns['google_id']) && filled($googleId)
+                    ? DB::table('users')->where('google_id', $googleId)->lockForUpdate()->first()
+                    : null;
                 $existingQuery = DB::table('users')->where('email', $googleUser['email']);
                 $existingRow = $existingQuery->lockForUpdate()->first();
 
+                if ($existingByGoogleId && $existingRow && (int) $existingByGoogleId->id !== (int) $existingRow->id) {
+                    throw new \Illuminate\Auth\AuthenticationException('This Google identity is already linked to another account.');
+                }
+
+                $existingRow = $existingByGoogleId ?? $existingRow;
+
                 if ($existingRow) {
                     if (!empty($existingRow->google_id)
-                        && !hash_equals((string) $existingRow->google_id, (string) $googleUser['sub'])) {
+                        && !hash_equals((string) $existingRow->google_id, (string) $googleId)) {
                         throw new \Illuminate\Auth\AuthenticationException('This Google identity does not match the linked account.');
                     }
                     // Update Google-specific fields if missing and available in this deployment.
                     $updates = [];
-                    if (isset($columns['google_id']) && empty($existingRow->google_id) && isset($googleUser['sub'])) {
-                        $updates['google_id'] = $googleUser['sub'];
-                    }
-                    if (isset($columns['profile_photo_url']) && empty($existingRow->profile_photo_url) && isset($googleUser['picture'])) {
-                        $updates['profile_photo_url'] = $googleUser['picture'];
+                    if (isset($columns['google_id']) && empty($existingRow->google_id) && filled($googleId)) {
+                        $updates['google_id'] = $googleId;
                     }
                     if (isset($columns['deleted_at']) && $existingRow->deleted_at !== null) {
                         $updates['deleted_at'] = null;
@@ -97,6 +108,14 @@ class GoogleAuthController extends Controller
                     return null;
                 }
 
+                $phone = RegistrationPhoneProof::consumeForPhone(
+                    $request->input('phone_number'),
+                    $request->input('phone_verification_token'),
+                );
+                if (!isset($columns['phone_number'], $columns['phone_verified_at'])) {
+                    throw new \RuntimeException('Phone verification columns are missing.');
+                }
+
                 // Use the actual deployed column list. This keeps Google signup working
                 // while older preview databases are being brought up to the latest schema.
                 $candidateAttributes = [
@@ -105,8 +124,11 @@ class GoogleAuthController extends Controller
                     'email_verified_at' => now(),
                     'password' => bcrypt(Str::random(32)),
                     'role' => 'customer',
+                    'phone_number' => $phone,
+                    'phone_verified_at' => now(),
                     'google_id' => $googleUser['sub'] ?? null,
-                    'profile_photo_url' => $googleUser['picture'] ?? null,
+                    // No Google avatar: the profile photo is the live selfie
+                    // taken in identity onboarding.
                     'referral_code' => strtoupper(Str::random(8)),
                     'points' => 0,
                     'created_at' => now(),
@@ -131,18 +153,28 @@ class GoogleAuthController extends Controller
             });
         } catch (\Illuminate\Auth\AuthenticationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 401);
-        } catch (\Throwable $e) {
-            \Log::error('Google account creation failed', [
-                'error' => $e->getMessage(),
-                'exception' => $e::class,
-            ]);
-
+        } catch (ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unable to create or load your Google account. Please try again.',
-                'error_code' => 'GOOGLE_ACCOUNT_CREATE_FAILED',
-                'failure_type' => $this->classifyAccountCreationFailure($e),
-            ], 500);
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (QueryException $e) {
+            if (!$this->isUniqueConstraintViolation($e)) {
+                return $this->accountCreationFailure($e);
+            }
+
+            try {
+                $user = $this->recoverGoogleAccountAfterUniqueConflict($googleUser);
+            } catch (\Illuminate\Auth\AuthenticationException $conflict) {
+                return response()->json(['success' => false, 'message' => $conflict->getMessage()], 401);
+            }
+
+            if (!$user) {
+                return $this->accountCreationFailure($e);
+            }
+        } catch (\Throwable $e) {
+            return $this->accountCreationFailure($e);
         }
 
         if (!$user) {
@@ -241,6 +273,77 @@ class GoogleAuthController extends Controller
             '42P01', '42S02' => 'user_table_missing',
             default => 'database_error',
         };
+    }
+
+    private function isUniqueConstraintViolation(QueryException $exception): bool
+    {
+        $sqlState = $exception->errorInfo[0] ?? (string) $exception->getCode();
+        $driverCode = (int) ($exception->errorInfo[1] ?? 0);
+
+        return $sqlState === '23505' || ($sqlState === '23000' && $driverCode === 1062);
+    }
+
+    private function recoverGoogleAccountAfterUniqueConflict(array $googleUser): ?User
+    {
+        return DB::transaction(function () use ($googleUser) {
+            $columns = array_fill_keys(Schema::getColumnListing('users'), true);
+            $googleId = $googleUser['sub'] ?? null;
+            $byGoogleId = isset($columns['google_id']) && filled($googleId)
+                ? DB::table('users')->where('google_id', $googleId)->lockForUpdate()->first()
+                : null;
+            $byEmail = DB::table('users')->where('email', $googleUser['email'])->lockForUpdate()->first();
+
+            if ($byGoogleId && $byEmail && (int) $byGoogleId->id !== (int) $byEmail->id) {
+                throw new \Illuminate\Auth\AuthenticationException('This Google identity is already linked to another account.');
+            }
+
+            $row = $byGoogleId ?? $byEmail;
+            if (!$row) {
+                return null;
+            }
+
+            if (!empty($row->google_id)
+                && !hash_equals((string) $row->google_id, (string) $googleId)) {
+                throw new \Illuminate\Auth\AuthenticationException('This Google identity does not match the linked account.');
+            }
+
+            $updates = [];
+            if (isset($columns['google_id']) && empty($row->google_id) && filled($googleId)) {
+                $updates['google_id'] = $googleId;
+            }
+            if (isset($columns['profile_photo_url']) && empty($row->profile_photo_url) && isset($googleUser['picture'])) {
+                $updates['profile_photo_url'] = $googleUser['picture'];
+            }
+            if (isset($columns['deleted_at']) && $row->deleted_at !== null) {
+                $updates['deleted_at'] = null;
+            }
+            if ($updates) {
+                if (isset($columns['updated_at'])) {
+                    $updates['updated_at'] = now();
+                }
+                DB::table('users')->where('id', $row->id)->update($updates);
+                foreach ($updates as $column => $value) {
+                    $row->{$column} = $value;
+                }
+            }
+
+            return (new User())->newFromBuilder((array) $row);
+        });
+    }
+
+    private function accountCreationFailure(\Throwable $exception): JsonResponse
+    {
+        \Log::error('Google account creation failed', [
+            'exception' => $exception::class,
+            'failure_type' => $this->classifyAccountCreationFailure($exception),
+        ]);
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Unable to create or load your Google account. Please try again.',
+            'error_code' => 'GOOGLE_ACCOUNT_CREATE_FAILED',
+            'failure_type' => $this->classifyAccountCreationFailure($exception),
+        ], 500);
     }
 
     /**

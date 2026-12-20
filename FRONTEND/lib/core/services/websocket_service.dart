@@ -7,6 +7,7 @@ import '../constants/polling_intervals.dart';
 import '../di/injection.dart';
 import '../di/local_storage_service.dart';
 import '../network/dio_client.dart';
+import '../utils/fallback_gate.dart';
 import '../utils/order_status_utils.dart';
 import '../../data/data_source/order_remote_datasource.dart';
 import '../../data/data_source/realtime_remote_datasource.dart';
@@ -28,6 +29,7 @@ class WebSocketService {
   final Map<int, int> _subscriberCounts = {};
   final Map<int, String> _connectionIds = {};
   int? _userId;
+  String? _userIdToken;
   bool _reverbHandlerRegistered = false;
 
   late final ChatWebSocketEventHandler _reverbHandler = (eventName, payload) {
@@ -84,12 +86,10 @@ class WebSocketService {
 
     await _ensureReverb(orderId);
 
-    final pollInterval = _reverb.isConnected
-        ? const Duration(seconds: 45)
-        : PollingIntervals.liveTracking;
-
-    _pollTimers[orderId] = Timer.periodic(pollInterval, (_) {
-      _pollOrder(orderId);
+    // Slower while events arrive; back to full pace as soon as they stop.
+    final fallback = FallbackGate(whileLive: const Duration(seconds: 45));
+    _pollTimers[orderId] = Timer.periodic(PollingIntervals.liveTracking, (_) {
+      if (fallback.due(live: _reverb.isLive)) _pollOrder(orderId);
     });
 
     await _pollOrder(orderId);
@@ -145,12 +145,15 @@ class WebSocketService {
   }
 
   Future<int?> _resolveUserId() async {
-    if (_userId != null) return _userId;
+    final token = _localStorage.token;
+    if (token == null) return null;
+    // Cached per token: signing into another account must not reuse it.
+    if (_userId != null && _userIdToken == token) return _userId;
     try {
-      if (_localStorage.token == null) return null;
       final me = await _dioClient.dio.get(ApiConstants.authMe);
       final data = me.data['data'] as Map<String, dynamic>? ?? {};
       _userId = (data['id'] as num?)?.toInt();
+      _userIdToken = token;
       return _userId;
     } catch (_) {
       return null;
@@ -183,6 +186,11 @@ class WebSocketService {
       _reverb.removeHandler(_reverbHandler);
       _reverbHandlerRegistered = false;
     }
+  }
+
+  /// Refetches every tracked order, after events may have been missed.
+  Future<void> refresh() async {
+    await Future.wait(_controllers.keys.toList().map(_pollOrder));
   }
 
   Stream<Map<String, dynamic>> getOrderEventStream(int orderId) {

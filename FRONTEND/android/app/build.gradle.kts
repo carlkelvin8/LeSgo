@@ -104,8 +104,14 @@ android {
             if (releaseKeystorePresent) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 shrinking/obfuscation. Keep rules live in proguard-rules.pro; if a plugin breaks
+            // only in release, add a keep rule there instead of turning minification off.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

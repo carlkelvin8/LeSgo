@@ -6,6 +6,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +67,11 @@ class Handler extends ExceptionHandler
      */
     public function render($request, Throwable $e): JsonResponse|\Symfony\Component\HttpFoundation\Response
     {
+        // Carries a ready-made response (e.g. a named rate limiter's 429).
+        if ($e instanceof HttpResponseException) {
+            return $e->getResponse();
+        }
+
         // Always return JSON for API requests
         if ($request->is('api/*') || $request->expectsJson()) {
             return $this->handleApiException($request, $e);

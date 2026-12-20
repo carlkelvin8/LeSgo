@@ -29,7 +29,15 @@ class OrderCancellationService
                 $customer = $order->customer ?? User::find($order->customer_id);
 
                 if ($customer) {
-                    $amount = OrderWalletPaymentService::resolvePayableAmount($order);
+                    // Refund what was actually charged. Recomputing it from the
+                    // current fare could differ if the fare changed after payment.
+                    $paid = (float) Payment::where('order_id', $order->id)
+                        ->where('status', 'paid')
+                        ->where('method', 'wallet')
+                        ->sum('amount');
+                    $amount = $paid > 0
+                        ? round($paid, 2)
+                        : OrderWalletPaymentService::resolvePayableAmount($order);
 
                     if ($amount > 0) {
                         WalletService::credit(
@@ -75,7 +83,13 @@ class OrderCancellationService
                             'currency' => $payment->currency ?? 'PHP',
                             'provider' => strtolower($payment->provider),
                             'payment_reference' => $reference,
-                            'idempotency_key' => 'cancel-order-'.$order->id.'-payment-'.$payment->id,
+                            // payment_refunds.idempotency_key is a UUID column (PostgreSQL rejects any
+                            // other text). A name-based UUIDv5 keeps the key deterministic, so the
+                            // same order + payment always maps to the same refund idempotency key.
+                            'idempotency_key' => \Ramsey\Uuid\Uuid::uuid5(
+                                \Ramsey\Uuid\Uuid::NAMESPACE_URL,
+                                'lesgo:refund:cancel-order-'.$order->id.'-payment-'.$payment->id
+                            )->toString(),
                             'status' => 'processing',
                             'reason' => 'REQUESTED_BY_CUSTOMER',
                             'meta' => ['source' => 'order_cancellation'],

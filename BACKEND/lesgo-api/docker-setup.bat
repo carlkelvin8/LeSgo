@@ -26,8 +26,9 @@ echo.
 
 REM Copy environment file
 if not exist .env (
-    echo [*] Creating .env file from .env.docker...
-    copy .env.docker .env
+    echo [*] Creating .env file from .env.docker.example...
+    copy .env.docker.example .env
+    echo [!] Set APP_KEY and DB_PASSWORD in .env before first use
     echo [OK] .env file created
 ) else (
     echo [!] .env file already exists, skipping...

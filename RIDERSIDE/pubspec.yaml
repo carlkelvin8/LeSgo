@@ -2,10 +2,13 @@ name: lezgo_rider
 description: "LezGo Rider — driver and merchant app."
 publish_to: 'none'
 
-version: 1.1.7+18
+version: 1.1.8+46
 
 environment:
-  sdk: ^3.10.3
+  # Must match what the locked dependencies actually require (see pubspec.lock `sdks:`).
+  # Older SDKs cannot resolve speech_to_text/other locked packages and fail `pub get`.
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
 
 dependencies:
   flutter:
@@ -24,6 +27,7 @@ dependencies:
 
   # Image Picker
   image_picker: ^1.0.7
+  camera: ^0.11.0+1
   cross_file: ^0.3.4+2
 
   # File Picker
@@ -65,6 +69,7 @@ dependencies:
 
   # Audio
   just_audio: ^0.9.36
+  audio_session: ^0.1.25
 
   # Shared package (DTOs, constants shared with Customer app)
   lesgo_shared:
@@ -78,6 +83,8 @@ dependencies:
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
   flutter_lints: ^6.0.0
@@ -107,6 +114,7 @@ flutter:
     - assets/images/navbar/merchant/
     - assets/sounds/
     - assets/images/booking/
+    - assets/images/markers/
 
   fonts:
     - family: TT Fors

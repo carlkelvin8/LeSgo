@@ -51,6 +51,13 @@ class LesbuyPickupIntegrityTest extends TestCase
     {
         $payload = $this->payload(['manual']);
         $payload['meta'] = ['order_type' => 'lesbuy_manual', 'manual_pickup_source' => 'customer_pin'];
+        $payload['dropoff'] = [
+            'address' => 'Recipient office, Main Street',
+            'lat' => 14.126,
+            'lng' => 121.127,
+            'contact_name' => 'Alex Recipient',
+            'contact_phone' => '09123456789',
+        ];
         $response = $this->postJson('/api/v1/orders', $payload)->assertCreated();
         $order = Order::findOrFail($response->json('data.id'));
         $driver = \App\Models\DriverProfile::factory()->create();
@@ -63,7 +70,9 @@ class LesbuyPickupIntegrityTest extends TestCase
             $this->assertEquals($payload[$location]['lat'], $data[$location.'_lat']);
             $this->assertEquals($payload[$location]['lng'], $data[$location.'_lng']);
         }
-        // Purchase pins must not silently become saved customer addresses.
+        $this->assertSame('Alex Recipient', $data['dropoff_contact_name']);
+        $this->assertSame('09123456789', $data['dropoff_contact_phone']);
+        // Order-only pins must not become saved customer addresses.
         $this->assertDatabaseCount('addresses', 0);
     }
 

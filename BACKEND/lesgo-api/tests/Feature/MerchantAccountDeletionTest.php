@@ -110,6 +110,9 @@ class MerchantAccountDeletionTest extends TestCase
         $payment = Payment::create([
             'order_id' => $completed->id, 'amount' => 120, 'method' => 'cash', 'status' => 'paid',
             'provider_reference' => 'PAY-REF-1',
+            // A real user: PostgreSQL enforces the FK, and its id sequences are not reset between
+            // tests, so a placeholder id like 1 may not exist.
+            'customer_id' => $completed->customer_id,
         ] + $this->paymentDefaults());
         $wallet = Wallet::factory()->create(['user_id' => $owner->id, 'balance' => 0]);
         $paidOut = $this->payout($partner, $owner, 'completed', $wallet);

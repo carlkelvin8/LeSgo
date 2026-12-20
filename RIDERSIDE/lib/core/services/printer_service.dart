@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../../data/data_source/dto/merchant/order_dto.dart';
 import '../utils/merchant_order_amount_utils.dart';
 import 'esc_pos_utils.dart';
@@ -13,100 +14,232 @@ class PrinterDevice {
   PrinterDevice({required this.name, required this.address});
 }
 
+/// Why the printer cannot be used right now, in words for the merchant.
+class PrinterUnavailableException implements Exception {
+  const PrinterUnavailableException(this.message, {this.openSettings = false});
+
+  final String message;
+
+  /// The merchant has to allow a permission in the phone's Settings.
+  final bool openSettings;
+
+  @override
+  String toString() => message;
+}
+
+/// Platform calls the printer needs. Replaced in tests.
+///
+/// flutter_bluetooth_serial 0.4.0 predates Android 12: it reads paired devices
+/// and starts "turn on Bluetooth" without checking the Nearby devices
+/// (BLUETOOTH_CONNECT) permission, so the native SecurityException closes the
+/// whole app. Every call below is therefore made only after
+/// [PrinterService] has the runtime permissions.
+class PrinterPlatform {
+  const PrinterPlatform();
+
+  bool get isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  Future<Map<Permission, PermissionStatus>> request(List<Permission> permissions) =>
+      permissions.request();
+
+  Future<PermissionStatus> status(Permission permission) => permission.status;
+
+  Future<bool> isEnabled() async =>
+      (await FlutterBluetoothSerial.instance.isEnabled) == true;
+
+  Future<bool> requestEnable() async =>
+      (await FlutterBluetoothSerial.instance.requestEnable()) == true;
+
+  Future<List<PrinterDevice>> bondedDevices() async {
+    final bonded = await FlutterBluetoothSerial.instance.getBondedDevices();
+    return [
+      for (final d in bonded)
+        PrinterDevice(name: d.name ?? 'Unknown', address: d.address),
+    ];
+  }
+
+  Future<void> openSettings() => openAppSettings();
+}
+
 class PrinterService {
   static final PrinterService _instance = PrinterService._();
   factory PrinterService() => _instance;
   PrinterService._();
 
+  /// Swap for a fake in tests.
+  @visibleForTesting
+  static PrinterPlatform platform = const PrinterPlatform();
+
   BluetoothConnection? _activeConnection;
   StreamSubscription<Uint8List>? _inputSubscription;
   String? _connectedAddress;
-  bool _isEnabling = false; // Guard against multiple enable requests
   bool _isConnecting = false;
+
+  /// One permission dialog / enable prompt at a time: a second tap on
+  /// Rescan while the first is still open made the plugin answer the same
+  /// request twice, which is another native crash.
+  Future<void>? _permissionRequest;
+  Future<bool>? _enableRequest;
+  Future<List<PrinterDevice>>? _scan;
 
   bool get isConnected => _activeConnection != null;
 
   String? get connectedAddress => _connectedAddress;
 
-  Future<bool> _ensureBluetoothEnabled() async {
-    try {
-      final bluetooth = FlutterBluetoothSerial.instance;
-      
-      // Check if already enabled
-      final isEnabled = await bluetooth.isEnabled;
-      if (isEnabled == true) return true;
-      
-      // Prevent multiple simultaneous enable requests
-      if (_isEnabling) {
-        debugPrint('Bluetooth enable already in progress');
-        return false;
-      }
-      
-      _isEnabling = true;
+  /// Nearby devices (connect + scan) for Android 12+, and location, which the
+  /// plugin itself demands before it lists paired devices. On Android 11 and
+  /// older the Bluetooth ones are granted at install.
+  static const List<Permission> _scanPermissions = [
+    Permission.bluetoothConnect,
+    Permission.bluetoothScan,
+    Permission.locationWhenInUse,
+  ];
+  static const List<Permission> _connectPermissions = [Permission.bluetoothConnect];
+
+  void _requireAndroid() {
+    if (!platform.isAndroid) {
+      throw const PrinterUnavailableException(
+        'Bluetooth receipt printers work on Android devices only.',
+      );
+    }
+  }
+
+  /// Asks for the permissions (once at a time) and throws if any is refused.
+  Future<void> _ensurePermissions(List<Permission> permissions) async {
+    _requireAndroid();
+    final pending = _permissionRequest;
+    if (pending != null) {
+      await pending;
+    } else {
+      final request = _askPermissions(permissions);
+      _permissionRequest = request;
       try {
-        final result = await bluetooth.requestEnable();
-        return result == true;
+        await request;
       } finally {
-        _isEnabling = false;
+        _permissionRequest = null;
       }
-    } catch (e) {
-      debugPrint('Bluetooth enable error: $e');
-      _isEnabling = false;
+      return;
+    }
+    // Another caller just asked: check the outcome for our own list.
+    await _checkPermissions(permissions);
+  }
+
+  Future<void> _askPermissions(List<Permission> permissions) async {
+    final missing = <Permission>[];
+    for (final p in permissions) {
+      if (!(await platform.status(p)).isGranted) missing.add(p);
+    }
+    if (missing.isEmpty) return;
+    final results = await platform.request(missing);
+    _throwIfRefused(results);
+  }
+
+  Future<void> _checkPermissions(List<Permission> permissions) async {
+    final results = <Permission, PermissionStatus>{
+      for (final p in permissions) p: await platform.status(p),
+    };
+    _throwIfRefused(results);
+  }
+
+  static void _throwIfRefused(Map<Permission, PermissionStatus> results) {
+    final refused = results.entries.where((e) => !e.value.isGranted).toList();
+    if (refused.isEmpty) return;
+    final forever = refused.any((e) => e.value.isPermanentlyDenied || e.value.isRestricted);
+    final needsLocation = refused.any((e) => e.key == Permission.locationWhenInUse);
+    final what = needsLocation && refused.length == 1
+        ? 'Location'
+        : 'Nearby devices';
+    throw PrinterUnavailableException(
+      forever
+          ? 'Allow "$what" for LeSgo in Settings to find and use your printer.'
+          : 'Allow "$what" so LeSgo can find and use your printer.',
+      openSettings: forever,
+    );
+  }
+
+  /// True when every permission is already granted. Never shows a dialog, for
+  /// background work like auto-print.
+  Future<bool> _hasPermissions(List<Permission> permissions) async {
+    if (!platform.isAndroid) return false;
+    try {
+      for (final p in permissions) {
+        if (!(await platform.status(p)).isGranted) return false;
+      }
+      return true;
+    } catch (_) {
       return false;
     }
   }
 
-  Future<List<PrinterDevice>> discoverPrinters() async {
-    try {
-      if (!await _ensureBluetoothEnabled()) {
-        throw Exception('Bluetooth not enabled');
-      }
-
-      final bluetooth = FlutterBluetoothSerial.instance;
-      final bonded = await bluetooth.getBondedDevices();
-      
-      return bonded
-          .where((d) =>
-              (d.name ?? '').toLowerCase().contains('printer') ||
-              (d.name ?? '').toLowerCase().contains('thermal') ||
-              (d.name ?? '').toLowerCase().contains('pos') ||
-              (d.name ?? '').toLowerCase().contains('receipt') ||
-              (d.name ?? '').toLowerCase().contains('58mm') ||
-              (d.name ?? '').toLowerCase().contains('80mm'))
-          .map((d) => PrinterDevice(
-                name: d.name ?? 'Unknown',
-                address: d.address,
-              ))
-          .toList();
-    } catch (e) {
-      debugPrint('Discover printers error: $e');
-      return [];
+  Future<void> _ensureBluetoothEnabled() async {
+    if (await platform.isEnabled()) return;
+    final enabling = _enableRequest ??= platform.requestEnable().whenComplete(
+      () => _enableRequest = null,
+    );
+    if (!await enabling) {
+      throw const PrinterUnavailableException(
+        'Turn on Bluetooth to find your printer.',
+      );
     }
   }
 
-  Future<List<PrinterDevice>> getAllBondedDevices() async {
-    try {
-      if (!await _ensureBluetoothEnabled()) {
-        throw Exception('Bluetooth not enabled');
-      }
+  /// Paired Bluetooth devices. Throws [PrinterUnavailableException] with a
+  /// reason the merchant can act on; never lets the plugin crash the app.
+  Future<List<PrinterDevice>> getAllBondedDevices() {
+    // A second Rescan while one is running joins it instead of starting a
+    // parallel one.
+    return _scan ??= _loadBonded().whenComplete(() => _scan = null);
+  }
 
-      final bluetooth = FlutterBluetoothSerial.instance;
-      final bonded = await bluetooth.getBondedDevices();
-      
-      return bonded
-          .map((d) => PrinterDevice(
-                name: d.name ?? 'Unknown',
-                address: d.address,
-              ))
-          .toList();
+  Future<List<PrinterDevice>> _loadBonded() async {
+    await _ensurePermissions(_scanPermissions);
+    await _ensureBluetoothEnabled();
+    try {
+      return await platform.bondedDevices();
+    } on PrinterUnavailableException {
+      rethrow;
     } catch (e) {
       debugPrint('Get bonded devices error: $e');
-      return [];
+      throw const PrinterUnavailableException(
+        'Could not read paired Bluetooth devices. Try again.',
+      );
     }
   }
 
+  /// Only the devices whose names look like receipt printers.
+  Future<List<PrinterDevice>> discoverPrinters() async {
+    final all = await getAllBondedDevices();
+    const hints = ['printer', 'thermal', 'pos', 'receipt', '58mm', '80mm'];
+    return all
+        .where((d) => hints.any(d.name.toLowerCase().contains))
+        .toList();
+  }
+
+  Future<void> openPermissionSettings() => platform.openSettings();
+
+  /// Connects after asking for permission (used when the merchant taps).
+  /// Throws [PrinterUnavailableException] when the phone does not allow it.
   Future<bool> connect(String address) async {
     if (isConnected && _connectedAddress == address) return true;
+    await _ensurePermissions(_connectPermissions);
+    await _ensureBluetoothEnabled();
+    return _connect(address);
+  }
+
+  /// Reconnects only if everything is already allowed and Bluetooth is on:
+  /// background work (startup, resume, auto-print) must never pop a dialog.
+  Future<bool> connectQuietly(String address) async {
+    if (isConnected && _connectedAddress == address) return true;
+    if (!await _hasPermissions(_connectPermissions)) return false;
+    try {
+      if (!await platform.isEnabled()) return false;
+    } catch (_) {
+      return false;
+    }
+    return _connect(address);
+  }
+
+  Future<bool> _connect(String address) async {
     if (_isConnecting) return false;
     _isConnecting = true;
     try {
@@ -137,10 +270,7 @@ class PrinterService {
     }
   }
 
-  Future<bool> ensureConnected(String address) async {
-    if (isConnected && _connectedAddress == address) return true;
-    return connect(address);
-  }
+  Future<bool> ensureConnected(String address) => connectQuietly(address);
 
   Future<void> _teardown() async {
     try {

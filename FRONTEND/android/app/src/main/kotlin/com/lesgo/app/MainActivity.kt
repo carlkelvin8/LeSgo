@@ -5,8 +5,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private var leslyAudio: LeslyAudio? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        leslyAudio = LeslyAudio(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.lesgo.app/affiliate")
             .setMethodCallHandler { call, result ->
                 if (call.method != "openAffiliate") {
@@ -19,5 +22,11 @@ class MainActivity : FlutterFragmentActivity() {
                     } catch (_: Exception) { result.success(false) }
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        leslyAudio?.release()
+        leslyAudio = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

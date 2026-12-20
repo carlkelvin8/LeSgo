@@ -123,17 +123,12 @@ class UserRemoteDataSource {
 
   /// Update current authenticated user
   Future<UserResponseDto> updateMe(UpdateUserRequestDto request) async {
-    final dio = _dioClient.dio;
-    try {
-      final response = await dio.put(
-        ApiConstants.authMe,
-        data: request.toJson(),
-      );
+    final response = await _dioClient.dio.put(
+      ApiConstants.authMe,
+      data: request.toJson(),
+    );
 
-      return UserResponseDto.fromJson(response.data);
-    } catch (e) {
-      throw Exception('Failed to update profile: $e');
-    }
+    return UserResponseDto.fromJson(response.data);
   }
 
   /// Get user by ID

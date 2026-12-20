@@ -8,6 +8,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AuditLog extends Model
 {
+
+    /**
+     * audit_logs.occurred_at is NOT NULL with no database default (the migrations used
+     * `useNow()`, which is not a Laravel column modifier and is silently ignored). Any writer
+     * that forgot the column failed, and the error was swallowed, so those audit entries were
+     * lost. Default it here so every writer is covered without a production schema change.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $log): void {
+            if (empty($log->occurred_at)) {
+                $log->occurred_at = now();
+            }
+        });
+    }
+
     use HasFactory;
 
     protected $table = 'audit_logs';

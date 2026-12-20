@@ -6,14 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateOrderStatusRequest;
 use App\Models\Order;
 use App\Models\OrderTrackingEvent;
+use App\Support\CsvFormatter;
 use App\Traits\SearchEscaping;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class OrderController extends Controller
 {
     use SearchEscaping;
+
     public function index(Request $request)
     {
         $query = Order::with(['customer', 'partner', 'driver']);
@@ -21,13 +23,17 @@ class OrderController extends Controller
         if ($request->filled('search')) {
             $search = $this->escapeLikePattern($request->search);
             $query->where(function ($q) use ($search) {
-                $q->where('id', $search)
-                    ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
+                if (is_numeric($search)) {
+                    $q->where('id', (int) $search);
+                }
+                $q->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
                     ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
             });
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
@@ -43,7 +49,9 @@ class OrderController extends Controller
             $query->where('created_at', '<=', $request->date_to.' 23:59:59');
         }
 
-        $orders = $query->latest()->paginate(20)->withQueryString();
+        // The longest-waiting booking comes first when clearing the backlog.
+        $request->status === 'unresolved' ? $query->oldest()->orderBy('id') : $query->latest()->orderByDesc('id');
+        $orders = $query->paginate(20)->withQueryString();
 
         return view('admin.orders.index', compact('orders'));
     }
@@ -124,13 +132,17 @@ class OrderController extends Controller
         if ($request->filled('search')) {
             $search = $this->escapeLikePattern($request->search);
             $query->where(function ($q) use ($search) {
-                $q->where('id', $search)
-                    ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
+                if (is_numeric($search)) {
+                    $q->where('id', (int) $search);
+                }
+                $q->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
                     ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
             });
         }
 
-        if ($request->filled('status')) {
+        if ($request->status === 'unresolved') {
+            $query->unresolved();
+        } elseif ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
@@ -148,7 +160,7 @@ class OrderController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="orders_export_' . now()->format('Y-m-d_His') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="orders_export_'.now()->format('Y-m-d_His').'.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -160,11 +172,11 @@ class OrderController extends Controller
                 foreach ($orders as $order) {
                     fputcsv($file, [
                         $order->id,
-                        $order->customer?->name ?? 'N/A',
-                        $order->partner?->name ?? 'N/A',
-                        $order->driver?->user?->name ?? 'N/A',
-                        $order->status,
-                        $order->payment_status,
+                        CsvFormatter::cell($order->customer?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->partner?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->driver?->user?->name ?? 'N/A'),
+                        CsvFormatter::cell($order->status),
+                        CsvFormatter::cell($order->payment_status),
                         $order->actual_fare ?? $order->estimated_fare,
                         $order->created_at->format('Y-m-d H:i:s'),
                     ]);

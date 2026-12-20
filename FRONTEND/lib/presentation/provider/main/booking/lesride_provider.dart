@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'lesride_location_provider.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 import '../../../../core/utils/snackbar_utils.dart';
 import '../../../../core/constants/routers/app_router.dart';
 import '../../../../core/constants/routers/booking/booking_routes.dart';
@@ -311,22 +312,29 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
     openMapSelection();
   }
 
+  /// Moves the endpoint being edited to the pin, if it is not there already.
+  /// An endpoint already at the pin keeps its address: looking it up again
+  /// would erase the details the customer just confirmed.
+  Future<void> applyPin() async {
+    final location = _ref.read(lesrideLocationProvider);
+    final pin = location.selectedLocation;
+    final endpoint = state.selectingDestination
+        ? location.destinationLocation
+        : location.pickupLocation;
+    if (pin == null || pin == endpoint) return;
+    final notifier = _ref.read(lesrideLocationProvider.notifier);
+    await (state.selectingDestination
+        ? notifier.updateDestination(pin)
+        : notifier.updatePickup(pin));
+  }
+
   Future<void> confirmSelection() async {
     print(
       '🔵 LesRide: confirmSelection() called - this is the ONLY place routes should be calculated',
     );
 
-    final locationNotifier = _ref.read(lesrideLocationProvider.notifier);
-    var locationState = _ref.read(lesrideLocationProvider);
-    final pin = locationState.selectedLocation;
-    if (pin != null) {
-      if (state.selectingDestination) {
-        await locationNotifier.updateDestination(pin);
-      } else {
-        await locationNotifier.updatePickup(pin);
-      }
-      locationState = _ref.read(lesrideLocationProvider);
-    }
+    await applyPin();
+    final locationState = _ref.read(lesrideLocationProvider);
 
     state = state.copyWith(
       isFullscreen: false,
@@ -415,15 +423,21 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
       clearFareError: true,
     );
 
-    final result = await getIt<OrderRemoteDataSource>().getFareBreakdownFull(
-      serviceId: BookingServiceIds.lesride,
-      estimatedDistanceM: (distanceKm * 1000).round(),
-      pickupLat: pickup.latitude,
-      pickupLng: pickup.longitude,
-      dropoffLat: dropoff.latitude,
-      dropoffLng: dropoff.longitude,
-      vehicleType: selectedVehicle.code,
-    );
+    FareBreakdownResult? result;
+    var failure = 'Unable to calculate the fare. Please try again.';
+    try {
+      result = await getIt<OrderRemoteDataSource>().getFareBreakdownFull(
+        serviceId: BookingServiceIds.lesride,
+        estimatedDistanceM: (distanceKm * 1000).round(),
+        pickupLat: pickup.latitude,
+        pickupLng: pickup.longitude,
+        dropoffLat: dropoff.latitude,
+        dropoffLng: dropoff.longitude,
+        vehicleType: selectedVehicle.code,
+      );
+    } catch (e) {
+      failure = ApiErrorMapper.message(e, fallbackEn: failure);
+    }
 
     if (!_isCurrentFareRequest(
       requestId,
@@ -444,7 +458,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
         result.distanceKm <= 0) {
       state = state.copyWith(
         isLoadingFare: false,
-        fareError: 'Unable to calculate the fare. Please try again.',
+        fareError: failure,
       );
       return false;
     }
@@ -626,7 +640,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
             estimatedDistanceM: (locationState.distanceInKm! * 1000).round(),
             pickup: OrderAddressDto(
               address:
-                  locationState.pickupAddress?.toString() ?? 'Pickup Location',
+                  locationState.pickupAddress?.riderText ?? 'Pickup Location',
               lat: pickup.latitude,
               lng: pickup.longitude,
               contactName: user?.name ?? 'Customer',
@@ -634,7 +648,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
             ),
             dropoff: OrderAddressDto(
               address:
-                  locationState.destinationAddress?.toString() ?? 'Destination',
+                  locationState.destinationAddress?.riderText ?? 'Destination',
               lat: dropoff.latitude,
               lng: dropoff.longitude,
               contactName: user?.name ?? 'Customer',
@@ -664,6 +678,15 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
           debugPrint('  meta vehicle_type    : ${createOrderRequest.meta?['vehicle_type']}');
           debugPrint('  full payload         : ${createOrderRequest.toJson()}');
           // ─────────────────────────────────────────────────────────
+
+          if (!await ensurePaymentMethodAllowed(
+            _ref,
+            paymentMethod: state.paymentMethod,
+            context: context,
+          )) {
+            return;
+          }
+          if (!context.mounted) return;
 
           final walletOk = await validateWalletBalanceForOrder(
             _ref,

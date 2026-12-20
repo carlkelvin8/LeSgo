@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/services/order_sync_controller.dart';
 import 'package:lesgo/core/state/user_session_epoch.dart';
 import '../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../data/data_source/dto/order/order_dto.dart';
@@ -143,6 +145,49 @@ class OrderHistoryNotifier extends StateNotifier<OrderHistoryState> {
     }
   }
 
+  int _syncRevision = 0;
+
+  /// A live change: refetch the first page quietly and fold it into what is
+  /// shown, so pages already scrolled to stay.
+  Future<void> sync(OrderChange change) async {
+    final revision = ++_syncRevision;
+    final filter = state.selectedFilter;
+    final statusFilter = filter == 'completed' || filter == 'cancelled'
+        ? filter
+        : null;
+    bool isOutdated() =>
+        !mounted || revision != _syncRevision || filter != state.selectedFilter;
+
+    try {
+      final dataSource = getIt<OrderRemoteDataSource>();
+      final response = await dataSource.getOrders(
+        status: statusFilter,
+        perPage: 20,
+        page: 1,
+      );
+      if (isOutdated() || !response.success) return;
+
+      final fresh = response.data;
+      final freshIds = fresh.map((o) => o.id).toSet();
+      final older = <OrderDto>[];
+      for (var order in state.orders) {
+        if (freshIds.contains(order.id)) continue;
+        if (change.orderIds.contains(order.id)) {
+          final full = await dataSource.getOrder(order.id);
+          if (full.success) order = full.data;
+        }
+        if (statusFilter == null || order.status == statusFilter) {
+          older.add(order);
+        }
+      }
+      if (isOutdated()) return;
+      state = state.copyWith(orders: [...fresh, ...older], clearError: true);
+    } catch (e) {
+      // The list on screen stays; the next change or pull-to-refresh retries.
+      debugPrint('Order history sync failed: $e');
+    }
+  }
+
   List<OrderDto> _mergeOrders(
     List<OrderDto> existing,
     List<OrderDto> incoming,
@@ -188,9 +233,16 @@ class OrderHistoryNotifier extends StateNotifier<OrderHistoryState> {
       final response = await dataSource.cancelOrder(orderId, reason);
 
       if (response.success) {
+        // The cancel response is a bare order (no addresses), so load the full
+        // order to keep the list card complete; fall back to the response.
+        var updated = response.data;
+        try {
+          final full = await dataSource.getOrder(orderId);
+          if (full.success) updated = full.data;
+        } catch (_) {}
         final updatedOrders = state.orders.map((order) {
           if (order.id == orderId) {
-            return response.data;
+            return updated;
           }
           return order;
         }).toList();
@@ -212,6 +264,7 @@ class OrderHistoryNotifier extends StateNotifier<OrderHistoryState> {
   }
 
   Future<bool> reorder(int orderId) async {
+    state = state.copyWith(clearError: true);
     try {
       final dataSource = getIt<OrderRemoteDataSource>();
       final response = await dataSource.reorderOrder(orderId);
@@ -220,9 +273,16 @@ class OrderHistoryNotifier extends StateNotifier<OrderHistoryState> {
         state = state.copyWith(orders: [response.data, ...state.orders]);
         return true;
       }
+      state = state.copyWith(error: 'Could not place the order again.');
       return false;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: ApiErrorMapper.message(
+          e,
+          fallbackEn: 'Could not place the order again.',
+          fallbackTl: 'Hindi maulit ang order.',
+        ),
+      );
       return false;
     }
   }

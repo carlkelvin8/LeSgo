@@ -2,6 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 void main() async {
+  // SAFETY: this script sends requests that WRITE to a production LeSgo API (creates/changes real
+  // records or sessions). It refuses to run unless you opt in explicitly for this one run.
+  if (Platform.environment['LESGO_ALLOW_PRODUCTION_WRITES'] != 'yes') {
+    stderr.writeln('Refusing to run: this script writes to the production API. '
+        'Set LESGO_ALLOW_PRODUCTION_WRITES=yes only if you are authorized and intend to.');
+    exit(2);
+  }
   final client = HttpClient();
   
   print('📦 Creating Test Order with Items in Production');

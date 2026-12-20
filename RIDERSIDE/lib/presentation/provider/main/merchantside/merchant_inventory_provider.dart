@@ -68,3 +68,25 @@ List<MenuItemDto> filterMenuItemsByInventory(
     }
   }).toList();
 }
+
+/// Item count for every inventory filter, using the same rules as
+/// [filterMenuItemsByInventory] so a chip's number matches its list.
+Map<MerchantInventoryFilter, int> countMenuItemsByInventory(
+  List<MenuItemDto> items,
+) {
+  return {
+    for (final f in MerchantInventoryFilter.values)
+      f: filterMenuItemsByInventory(items, f).length,
+  };
+}
+
+/// Items whose name or description contains [query] (case-insensitive).
+/// An empty query returns [items] unchanged.
+List<MenuItemDto> searchMenuItems(List<MenuItemDto> items, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return items;
+  return items.where((item) {
+    return item.name.toLowerCase().contains(q) ||
+        (item.description ?? '').toLowerCase().contains(q);
+  }).toList();
+}

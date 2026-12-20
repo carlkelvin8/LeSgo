@@ -39,12 +39,19 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
+            // Some deployment dashboards persist an empty scheme as the
+            // literal string "null". Treat that as unset so Symfony can
+            // select SMTPS automatically for port 465.
+            'scheme' => in_array(strtolower((string) env('MAIL_SCHEME')), ['', 'null'], true)
+                ? null
+                : env('MAIL_SCHEME'),
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
             'port' => env('MAIL_PORT', 2525),
-            'username' => env('MAIL_USERNAME'),
-            'password' => env('MAIL_PASSWORD'),
+            // Deployment dashboards can preserve copied whitespace around
+            // secrets; trim only the outer whitespace before authentication.
+            'username' => trim((string) env('MAIL_USERNAME')),
+            'password' => trim((string) env('MAIL_PASSWORD')),
             'timeout' => null,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],

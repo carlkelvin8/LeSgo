@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\OtpAttemptGuard;
 use App\Services\RegistrationDocumentService;
 use App\Services\TwilioVerifyService;
+use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -42,6 +44,8 @@ class OtpController extends Controller
         $result = $this->twilioVerifyService->sendVerification($phone, $channel);
 
         if ($result['success']) {
+            OtpAttemptGuard::recordRequester($phone, $request->ip());
+
             return response()->json([
                 'success' => true,
                 'message' => $result['message'],
@@ -76,6 +80,50 @@ class OtpController extends Controller
             'otp' => 'required|string|min:4|max:8',
         ]);
 
+        $phone = $validated['phone_number'];
+
+        // Brute-force guard (see OtpAttemptGuard): locks the (number, IP) pair after repeated
+        // wrong codes, revokes the active provider code every few misses, and caps hourly
+        // failures per number. The number's real owner is not locked out by someone else's guesses.
+        $ip = $request->ip();
+        if (OtpAttemptGuard::isLocked($phone, $ip)) {
+            return response()->json([
+                'success' => false,
+                'verified' => false,
+                'message' => 'Too many incorrect codes. Please wait and request a new code.',
+                'retry_after' => OtpAttemptGuard::retryAfter(),
+            ], 429)->header('Retry-After', (string) OtpAttemptGuard::retryAfter());
+        }
+
+        $response = $this->performVerify($request, $validated);
+
+        if ($response->getStatusCode() === 200) {
+            OtpAttemptGuard::clear($phone, $ip);
+        } elseif ($response->getStatusCode() === 422) {
+            $outcome = OtpAttemptGuard::recordFailure($phone, $ip);
+
+            if ($outcome['invalidate_code']) {
+                // Burn the code being guessed; the owner just requests a new one.
+                try {
+                    $this->twilioVerifyService->cancelVerification($phone);
+                } catch (\Throwable $e) {
+                    Log::warning('Could not revoke OTP after repeated failures', ['exception' => get_class($e)]);
+                }
+            }
+
+            if ($outcome['locked']) {
+                Log::warning('OTP verification locked after repeated failures', [
+                    'phone' => $this->maskPhone($phone),
+                    'ip' => $ip,
+                ]);
+            }
+        }
+
+        return $response;
+    }
+
+    private function performVerify(Request $request, array $validated): JsonResponse
+    {
         $phone = $validated['phone_number'];
         $code = $validated['otp'];
 
@@ -137,6 +185,12 @@ class OtpController extends Controller
         ]);
 
         $phone = $validated['phone_number'];
+
+        // Only the client that requested the current code may cancel it; otherwise anyone could kill a
+        // victim's live code with one unauthenticated call (review M1). Same generic answer either way.
+        if (! OtpAttemptGuard::isCurrentRequester($phone, $request->ip())) {
+            return response()->json(['success' => true, 'message' => 'Verification cancelled.']);
+        }
 
         if ($this->fallbackAllowed() && Cache::forget($this->fallbackCacheKey($phone))) {
             return response()->json([
@@ -286,6 +340,6 @@ class OtpController extends Controller
 
     private function fallbackCacheKey(string $phone): string
     {
-        return 'fallback_otp:'.preg_replace('/[^0-9]/', '', $phone);
+        return 'fallback_otp:'.PhoneNumber::canonical($phone);
     }
 }

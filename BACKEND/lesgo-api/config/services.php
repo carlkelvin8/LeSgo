@@ -105,6 +105,9 @@ return [
         // OAuth client IDs are public identifiers embedded in the mobile app.
         // Keep the environment override for rotations and other deployments.
         'client_id' => env('GOOGLE_CLIENT_ID', '937689509907-v9sig2gpdnkvera15mv0n2ijc0usalbv.apps.googleusercontent.com'),
+        // The current Play Store build uses this Web client ID. Keep it available
+        // while an older deployment may still have GOOGLE_CLIENT_ID configured.
+        'mobile_client_id' => '937689509907-v9sig2gpdnkvera15mv0n2ijc0usalbv.apps.googleusercontent.com',
     ],
 
     // =========
@@ -112,6 +115,12 @@ return [
     // =========
     'apple' => [
         'client_id' => env('APPLE_CLIENT_ID', 'com.lesgo.app'),
+        // Every iOS bundle that signs in with Apple (comma-separated). Tokens
+        // are accepted when their audience is any of these or client_id.
+        'client_ids' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('APPLE_CLIENT_IDS', 'com.lesgo.app,com.lesgo.customer'))
+        ))),
         // Only needed to revoke Apple tokens when an account is deleted.
         // Leave unset to skip revocation (sign-in works without them).
         'team_id' => env('APPLE_TEAM_ID'),
@@ -131,6 +140,21 @@ return [
         'ios_app_id' => env('FIREBASE_APP_ID_IOS'),
         'ios_bundle_id' => env('FIREBASE_IOS_BUNDLE_ID', 'com.lesgo.app'),
         'credentials' => env('FIREBASE_CREDENTIALS'),
+    ],
+
+    // =========
+    // Phone OTP: local/testing-only fallback that returns the code in the API
+    // response when Twilio is not configured (ignored in production).
+    // =========
+    // Server-side only. The app never receives this key; it calls /api/v1/assistant/gemini/{model}.
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'models' => ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'],
+        'timeout' => (int) env('GEMINI_TIMEOUT', 25),
+    ],
+
+    'otp' => [
+        'allow_local_fallback' => (bool) env('OTP_ALLOW_LOCAL_FALLBACK', false),
     ],
 
 ];

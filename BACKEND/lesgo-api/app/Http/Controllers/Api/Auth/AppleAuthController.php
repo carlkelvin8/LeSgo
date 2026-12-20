@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\RegistrationPhoneProof;
+use Illuminate\Validation\ValidationException;
 use App\Services\AppleIdentityService;
 use App\Services\AuditLogger;
 use App\Services\AuthenticationService;
@@ -37,6 +39,8 @@ class AppleAuthController extends Controller
             'full_name' => 'nullable|string|max:150',
             'device_name' => 'nullable|string|max:100',
             'auth_mode' => 'nullable|string|in:login,signup',
+            'phone_number' => 'nullable|string|max:20',
+            'phone_verification_token' => 'nullable|string|size:64',
             'two_factor_code' => ['nullable', 'string', 'regex:/^(?:\d{6}|[A-Za-z0-9]{8})$/'],
         ]);
 
@@ -60,7 +64,7 @@ class AppleAuthController extends Controller
         $fullName = trim((string) $request->input('full_name', ''));
 
         try {
-            $user = DB::transaction(function () use ($appleId, $email, $claims, $fullName, $authMode) {
+            $user = DB::transaction(function () use ($appleId, $email, $claims, $fullName, $authMode, $request) {
                 $columns = array_fill_keys(Schema::getColumnListing('users'), true);
                 if (! isset($columns['apple_id'])) {
                     throw new \RuntimeException('The users table is missing the apple_id column.');
@@ -106,12 +110,22 @@ class AppleAuthController extends Controller
                     throw new \InvalidArgumentException('Apple did not share an email address.');
                 }
 
+                $phone = RegistrationPhoneProof::consumeForPhone(
+                    $request->input('phone_number'),
+                    $request->input('phone_verification_token'),
+                );
+                if (!isset($columns['phone_number'], $columns['phone_verified_at'])) {
+                    throw new \RuntimeException('Phone verification columns are missing.');
+                }
+
                 $candidate = [
                     'name' => $fullName !== '' ? $fullName : 'Apple User',
                     'email' => $email,
                     'email_verified_at' => now(),
                     'password' => bcrypt(Str::random(32)),
                     'role' => 'customer',
+                    'phone_number' => $phone,
+                    'phone_verified_at' => now(),
                     'apple_id' => $appleId,
                     'referral_code' => strtoupper(Str::random(8)),
                     'points' => 0,
@@ -132,6 +146,12 @@ class AppleAuthController extends Controller
                 'success' => false,
                 'message' => 'Apple did not share an email address. Please sign up with email instead.',
                 'error_code' => 'APPLE_EMAIL_MISSING',
+            ], 422);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
             ], 422);
         } catch (\Throwable $e) {
             \Log::error('Apple account creation failed', [

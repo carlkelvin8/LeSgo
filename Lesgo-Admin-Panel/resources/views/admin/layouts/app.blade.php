@@ -1,9 +1,20 @@
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth" x-data="{ darkMode: localStorage.getItem('darkMode') === 'true' }" :class="{ 'dark': darkMode }">
+<html lang="en" class="scroll-smooth" x-data="{ darkMode: document.documentElement.classList.contains('dark') }" :class="{ 'dark': darkMode }">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>@yield('title', 'LesGo Admin')</title>
+    {{-- Apply the saved theme before first paint to avoid a light→dark flash. --}}
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('darkMode');
+                var dark = saved === 'true' || (saved === null && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                document.documentElement.classList.toggle('dark', dark);
+            } catch (e) {}
+        })();
+    </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
@@ -66,8 +77,14 @@
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('users.view'))
-                <a href="{{ route('admin.users.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
+                @php
+                    $merchantTab = request()->routeIs('admin.users.*') && (request('tab') === 'merchants' || (isset($user) && request()->routeIs('admin.users.show', 'admin.users.edit') && \App\Models\User::tabForRole($user->role) === 'merchants'));
+                @endphp
+                <a href="{{ route('admin.users.index', ['tab' => 'customers']) }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.users.*') && ! $merchantTab ? 'active' : '' }}">
                     <i class="fas fa-users w-5"></i> Users
+                </a>
+                <a href="{{ route('admin.users.index', ['tab' => 'merchants']) }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ $merchantTab ? 'active' : '' }}">
+                    <i class="fas fa-user-tie w-5"></i> Merchants
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('drivers.manage'))
@@ -80,7 +97,7 @@
                     <i class="fas fa-crown w-5"></i> Rider Subscriptions
                 </a>
                 @endif
-                @if(auth()->user()->hasAdminPermission('partners.manage'))
+                @if(auth()->user()->hasAdminPermission('partners.manage') || auth()->user()->hasAdminPermission('partners.view'))
                 <a href="{{ route('admin.partners.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.partners.*') ? 'active' : '' }}">
                     <i class="fas fa-store w-5"></i> Partners
                 </a>
@@ -88,6 +105,7 @@
                 @if(auth()->user()->hasAdminPermission('orders.view'))
                 <a href="{{ route('admin.orders.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.orders.*') ? 'active' : '' }}">
                     <i class="fas fa-shopping-cart w-5"></i> Orders
+                    <x-admin.pending-badge key="bookings" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('services.manage'))
@@ -130,6 +148,7 @@
                 @if(auth()->user()->hasAdminPermission('verifications.manage'))
                 <a href="{{ route('admin.document-verifications.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.document-verifications.*') ? 'active' : '' }}">
                     <i class="fas fa-id-card w-5"></i> Verifications
+                    <x-admin.pending-badge key="verifications" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('notifications.manage'))
@@ -144,6 +163,7 @@
                 @if(auth()->user()->hasAdminPermission('tickets.manage'))
                 <a href="{{ route('admin.tickets.index') }}" class="sidebar-link flex items-center gap-3 px-4 py-3 text-sm {{ request()->routeIs('admin.tickets.*') ? 'active' : '' }}">
                     <i class="fas fa-ticket-alt w-5"></i> Support Tickets
+                    <x-admin.pending-badge key="tickets" :summary="$pendingWork" />
                 </a>
                 @endif
                 @if(auth()->user()->hasAdminPermission('faq.manage'))
@@ -208,10 +228,10 @@
         <!-- Main Content -->
         <main class="flex-1 ml-0 md:ml-64 min-w-0">
             <!-- Top Bar -->
-            <header class="admin-topbar border-b px-4 sm:px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+            <header class="admin-topbar border-b px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
                 <div class="flex min-w-0 items-center gap-3">
                     <button id="admin-menu-toggle" type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-purple-100 bg-white text-purple-700 md:hidden" aria-controls="admin-sidebar" aria-expanded="false" aria-label="Open navigation"><i class="fas fa-bars"></i></button>
-                    <div>
+                    <div class="min-w-0">
                         @if(isset($breadcrumbs))
                         <nav class="flex items-center gap-1 text-xs text-gray-400 mb-1">
                             @foreach($breadcrumbs as $i => $crumb)
@@ -292,7 +312,7 @@
                         </div>
                     </div>
                     @endif
-                    <button @click="darkMode = !darkMode; localStorage.setItem('darkMode', darkMode)" class="text-gray-400 hover:text-yellow-400 transition" title="Toggle dark mode">
+                    <button @click="darkMode = !darkMode; try { localStorage.setItem('darkMode', String(darkMode)); } catch (e) {} window.dispatchEvent(new CustomEvent('theme-changed', { detail: { dark: darkMode } }))" class="text-gray-400 hover:text-yellow-400 dark:hover:text-yellow-300 transition" title="Toggle dark mode">
                         <i class="fas" :class="darkMode ? 'fa-sun' : 'fa-moon'"></i>
                     </button>
                     @yield('actions')
@@ -312,6 +332,12 @@
                     <button @click="show = false" class="ml-auto"><i class="fas fa-times"></i></button>
                 </div>
             @endif
+            @if(session('warning'))
+                <div x-data="{ show: true }" x-show="show" x-transition class="mx-6 mt-4 bg-amber-50 border border-amber-300 text-amber-800 px-4 py-3 rounded-lg flex items-center gap-2">
+                    <i class="fas fa-triangle-exclamation"></i> {{ session('warning') }}
+                    <button @click="show = false" class="ml-auto"><i class="fas fa-times"></i></button>
+                </div>
+            @endif
             @if($errors->any())
                 <div x-data="{ show: true }" x-show="show" x-transition class="mx-6 mt-4 bg-red-50 border border-red-300 text-red-800 px-4 py-3 rounded-lg">
                     <div class="flex items-center gap-2 mb-1"><i class="fas fa-exclamation-circle"></i> <strong>Please fix the following errors:</strong></div>
@@ -323,6 +349,8 @@
                     <button @click="show = false" class="absolute top-3 right-3"><i class="fas fa-times"></i></button>
                 </div>
             @endif
+
+            <x-admin.pending-reminder :summary="$pendingWork" :show-popup="$showPendingPopup" />
 
             <!-- Page Content -->
             <div class="p-4 sm:p-6">

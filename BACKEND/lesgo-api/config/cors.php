@@ -20,7 +20,7 @@ return [
     'allowed_methods' => ['*'],
 
     'allowed_origins' => array_values(array_filter(array_merge(
-        [
+        env('APP_ENV', 'production') === 'production' ? [] : [
             'http://localhost:8080',
             'http://localhost:8081',
             'http://localhost:8082',

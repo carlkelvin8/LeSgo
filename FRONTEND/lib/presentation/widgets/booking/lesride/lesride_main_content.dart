@@ -6,6 +6,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../provider/main/booking/lesride_location_provider.dart';
 import '../../../provider/main/booking/lesride_provider.dart';
 import '../../../../core/utils/responsive_utils.dart';
+import '../../../../core/utils/ph_address.dart';
+import '../../location/address_details_sheet.dart';
 import '../../widgets.dart';
 
 class LesrideMainContent extends ConsumerWidget {
@@ -166,12 +168,10 @@ class LesrideMainContent extends ConsumerWidget {
             ],
           ),
         if (lesrideState.isFullscreen)
-          Positioned(
-            top: ResponsiveUtils.spacing(context, 16),
-            left: 0,
-            right: 0,
-            child: MapSearchBar(
+          Positioned.fill(
+            child: MapLocationPicker(
               isSelectingDestination: lesrideState.selectingDestination,
+              isPinLoading: locationState.isLoading,
               onPlaceSelected:
                   (latLng, formattedAddress, addressComponents) async {
                     final locationNotifier = ref.read(
@@ -191,18 +191,33 @@ class LesrideMainContent extends ConsumerWidget {
                       );
                     }
                   },
-              onAnimateToLocation: (latLng) =>
-                  notifier.animateOverlayToLocation(latLng),
-            ),
-          ),
-        if (lesrideState.isFullscreen)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 32,
-            child: PrimaryButton(
-              text: 'Confirm location',
-              onPressed: () => notifier.confirmSelection(),
+              onAnimateToLocation: notifier.animateOverlayToLocation,
+              onConfirm: () async {
+                // Pinned spots are often only city-level, so ask the customer
+                // to confirm and complete the exact address first.
+                final destination = lesrideState.selectingDestination;
+                await notifier.applyPin();
+                if (!context.mounted) return;
+                final loc = ref.read(lesrideLocationProvider);
+                final current = destination
+                    ? loc.destinationAddress
+                    : loc.pickupAddress;
+                final result = await AddressDetailsSheet.show(
+                  context,
+                  initial: current?.asPh ?? const PhAddress(),
+                  title: destination
+                      ? 'Confirm destination address'
+                      : 'Confirm pickup address',
+                );
+                if (result == null || !context.mounted) return;
+                ref
+                    .read(lesrideLocationProvider.notifier)
+                    .setAddressDetails(
+                      destination: destination,
+                      details: result,
+                    );
+                await notifier.confirmSelection();
+              },
             ),
           ),
       ],

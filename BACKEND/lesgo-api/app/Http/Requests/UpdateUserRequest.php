@@ -23,6 +23,7 @@ class UpdateUserRequest extends FormRequest
     {
         return [
             'name'         => ['sometimes', 'required', 'string', 'max:255'],
+            'phone_verification_token' => ['nullable', 'string', 'size:64'],
             'phone_number' => ['sometimes', 'nullable', 'string', 'max:50'],
             'role'         => ['sometimes', 'nullable', 'string', 'in:admin,customer,driver,partner_admin'],
         ];

@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/api_service.dart';
+import '../../../../core/services/chat_websocket_service.dart';
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/services/rider_active_order_cache.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/utils/app_logger.dart';
 import '../../../../core/utils/booking_workflow.dart';
+import '../../../../core/utils/fallback_gate.dart';
 import '../../../../domain/models/rider_order.dart';
 import '../../auth/rider_auth_provider.dart';
 import 'rider_duty_provider.dart';
@@ -33,6 +35,7 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
   final Ref _ref;
   Timer? _autoRefreshTimer;
+  final _fallback = FallbackGate();
   Set<int> _knownAvailableOrderIds = {};
   String? _lastActiveStatus;
   bool _isDisposed = false;
@@ -76,7 +79,9 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
     _autoRefreshTimer = Timer(interval, () {
       if (_isDisposed || !_ref.read(riderDutyProvider)) return;
-      loadOrders(silent: true);
+      if (_fallback.due(live: ChatWebSocketService.instance.isLive)) {
+        loadOrders(silent: true);
+      }
       _scheduleNextRefresh();
     });
   }
@@ -101,9 +106,21 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
     state = RiderOrdersState();
   }
 
-  Future<void> loadOrders({bool silent = false}) async {
+  /// A live update arrived. A delivery in hand stays current even off duty;
+  /// otherwise an off-duty rider has nothing to keep up to date.
+  Future<void> syncOrders() async {
     if (_isDisposed) return;
-    if (!_ref.read(riderDutyProvider) && silent) return;
+    if (!_ref.read(riderDutyProvider) && state.activeOrder == null) return;
+    await _fetchOrders(silent: true);
+  }
+
+  Future<void> loadOrders({bool silent = false}) async {
+    if (!_isDisposed && !_ref.read(riderDutyProvider) && silent) return;
+    await _fetchOrders(silent: silent);
+  }
+
+  Future<void> _fetchOrders({required bool silent}) async {
+    if (_isDisposed) return;
     final revision = ++_loadRevision;
     final userId = _ref.read(riderAuthProvider).user?.id;
     bool isCurrent() => !_isDisposed && revision == _loadRevision &&
@@ -134,7 +151,11 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
 
       final active = reconcileActiveOrders(all, state.activeOrder, driverProfileId);
 
-      _notifyOrderChanges(available, active.isNotEmpty ? active.first : null);
+      _notifyOrderChanges(
+        // No new-order alerts for a rider who is off duty.
+        _ref.read(riderDutyProvider) ? available : const [],
+        active.isNotEmpty ? active.first : null,
+      );
 
       state = state.copyWith(
         availableOrders: available,
@@ -298,7 +319,7 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
         activeOrder: updated,
         action: RiderOrderAction.none,
         actionOrderId: null,
-        successMessage: 'Order #$orderId cancelled.',
+        successMessage: 'You left order #$orderId. It was passed to other riders.',
         clearActiveOrder: true,
       );
 
@@ -365,7 +386,7 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
         final order = available.firstWhere((o) => o.id == id);
         PushNotificationService.show(
           title: 'New order available',
-          body: '${order.serviceName} • ${order.pickupAddress}',
+          body: '${order.serviceName} • ${order.pickupDisplay}',
           payload: 'order_$id',
         );
       }

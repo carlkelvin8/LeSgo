@@ -53,6 +53,25 @@ class MerchantWalletApi {
     return {};
   }
 
+  /// Asks the server to verify a top-up checkout with the gateway and credit
+  /// the wallet. Throws a [DioException] with 402 while it is still unpaid.
+  static Future<Map<String, dynamic>> confirmTopUp({
+    required String invoiceId,
+  }) async {
+    final response = await _dio.post(
+      '/v1/wallets/my/topup',
+      data: {
+        'payment_method': 'paymongo',
+        'gateway_reference': invoiceId,
+      },
+    );
+    final body = response.data;
+    if (body is Map<String, dynamic>) {
+      return Map<String, dynamic>.from(body['data'] as Map? ?? body);
+    }
+    return {};
+  }
+
   /// Transfer from merchant LesPay to a rider LesPay account.
   /// Backend deducts LesGo commission before crediting the rider.
   static Future<Map<String, dynamic>> transferToRider({

@@ -8,13 +8,12 @@ use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
-use Illuminate\Queue\SerializesModels;
 
-class OrderDriverAssigned implements ShouldBroadcast
+class OrderDriverAssigned implements ShouldBroadcastNow
 {
-    use Dispatchable, InteractsWithSockets, SerializesModels;
+    use Dispatchable, InteractsWithSockets;
 
     public function __construct(
         public Order $order,
@@ -43,15 +42,12 @@ class OrderDriverAssigned implements ShouldBroadcast
             'order' => [
                 'id' => $this->order->id,
                 'customer_id' => $this->order->customer_id,
-                'pickup_address' => $this->order->pickup_address,
-                'dropoff_address' => $this->order->dropoff_address,
                 'estimated_fare' => $this->order->estimated_fare,
                 'status' => $this->order->status,
             ],
             'driver' => [
                 'id' => $this->driver->id,
                 'name' => $this->driver->name,
-                'phone_number' => $this->driver->phone_number,
                 'profile_photo_url' => $this->driver->profile_photo_url,
                 'rating' => $this->driver->driverProfile?->rating,
                 'total_trips' => $this->driver->driverProfile?->total_trips,
@@ -60,10 +56,5 @@ class OrderDriverAssigned implements ShouldBroadcast
             'assigned_at' => now()->toISOString(),
             'timestamp' => now()->toISOString(),
         ];
-    }
-
-    public function broadcastQueue(): string
-    {
-        return 'realtime';
     }
 }

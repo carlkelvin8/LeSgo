@@ -13,7 +13,14 @@ import '../../../widgets/auth/register/verification_content.dart';
 import '../../../widgets/common/camera_capture_screen.dart';
 
 class IdentityOnboardingScreen extends ConsumerStatefulWidget {
-  const IdentityOnboardingScreen({super.key});
+  const IdentityOnboardingScreen({
+    super.key,
+    this.returnToPreviousScreen = false,
+  });
+
+  /// True when opened from a booking screen: go back there after submitting
+  /// instead of to Home.
+  final bool returnToPreviousScreen;
 
   @override
   ConsumerState<IdentityOnboardingScreen> createState() =>
@@ -79,7 +86,11 @@ class _IdentityOnboardingScreenState
         context,
         'Identity verification submitted for review.',
       );
-      AppRouter.pushAndRemoveUntil(context, MainRoutes.home);
+      if (widget.returnToPreviousScreen) {
+        Navigator.of(context).pop(true);
+      } else {
+        AppRouter.pushAndRemoveUntil(context, MainRoutes.home);
+      }
     } catch (e) {
       if (!mounted) return;
       SnackBarUtils.showError(
@@ -119,6 +130,9 @@ class _IdentityOnboardingScreenState
         backgroundColor: AppColors.surface(context, Colors.white),
         body: SafeArea(
           child: VerificationContent(
+            headerTitle: widget.returnToPreviousScreen
+                ? 'Verify ID'
+                : 'Sign up',
             selfiePath: _selfie?.path ?? '',
             idType: _idType,
             idNumber: _idNumber,

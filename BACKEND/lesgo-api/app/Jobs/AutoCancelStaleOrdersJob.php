@@ -2,7 +2,6 @@
 
 namespace App\Jobs;
 
-use App\Events\OrderStatusUpdated;
 use App\Models\Order;
 use App\Services\OrderCancellationService;
 use Illuminate\Bus\Queueable;
@@ -26,23 +25,28 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
     public function handle(): void
     {
         $cutoff = now()->subMinutes(30);
+        // Never auto-cancel (and auto-refund) orders older than the catch-up window: if the scheduler
+        // was not running, some of those may already have been handled or refunded by hand in the
+        // gateway dashboard, so a second automatic refund could pay the customer twice.
+        $backlogCutoff = \App\Support\SchedulerWindow::backlogCutoff();
         $cancelled = 0;
 
         Order::query()
             ->dispatchableToDrivers()
             ->where('created_at', '<', $cutoff)
+            ->where('created_at', '>=', $backlogCutoff)
             ->select(['id'])
-            ->chunkById(200, function ($orders) use (&$cancelled, $cutoff) {
+            ->chunkById(200, function ($orders) use (&$cancelled, $cutoff, $backlogCutoff) {
                 $ids = $orders->pluck('id')->all();
-                $cancelledOrders = DB::transaction(function () use ($ids, $cutoff) {
+                $cancelledOrders = DB::transaction(function () use ($ids, $cutoff, $backlogCutoff) {
                     return Order::query()
                         ->whereIn('id', $ids)
                         ->dispatchableToDrivers()
                         ->where('created_at', '<', $cutoff)
+                        ->where('created_at', '>=', $backlogCutoff)
                         ->lockForUpdate()
                         ->get()
                         ->map(function (Order $order) {
-                            $previousStatus = $order->status;
                             // This branch contains paid cash/wallet orders that
                             // were eligible for driver dispatch. Run the same
                             // cancellation settlement used by customer cancels
@@ -54,18 +58,9 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
                                 'cancelled_at' => now(),
                             ]);
 
-                            return [$order, $previousStatus];
+                            return $order;
                         });
                 });
-
-                foreach ($cancelledOrders as [$order, $previousStatus]) {
-                    broadcast(new OrderStatusUpdated(
-                        $order,
-                        $previousStatus,
-                        $order->status,
-                        ['reason' => $order->cancel_reason]
-                    ))->toOthers();
-                }
 
                 $cancelled += $cancelledOrders->count();
             });
@@ -85,7 +80,6 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
                         ->lockForUpdate()
                         ->get()
                         ->map(function (Order $order) {
-                            $previousStatus = $order->status;
                             OrderCancellationService::process($order);
                             $order->update([
                                 'status' => 'cancelled',
@@ -93,18 +87,9 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
                                 'cancelled_at' => now(),
                             ]);
 
-                            return [$order, $previousStatus];
+                            return $order;
                         });
                 });
-
-                foreach ($cancelledOrders as [$order, $previousStatus]) {
-                    broadcast(new OrderStatusUpdated(
-                        $order,
-                        $previousStatus,
-                        $order->status,
-                        ['reason' => $order->cancel_reason]
-                    ))->toOthers();
-                }
 
                 $cancelled += $cancelledOrders->count();
             });

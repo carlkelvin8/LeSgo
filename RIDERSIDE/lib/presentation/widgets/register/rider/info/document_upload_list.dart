@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'document_upload_section.dart';
 
-/// Groups all document upload fields together.
-/// Reads upload state and delegates actions to callbacks.
+/// Groups the rider registration document photo fields.
 class DocumentUploadList extends StatelessWidget {
   final VoidCallback onUploadResume;
   final VoidCallback onUploadBarangayClearance;
@@ -54,47 +53,47 @@ class DocumentUploadList extends StatelessWidget {
       children: [
         DocumentUploadSection(
           label: 'Resume/Biodata',
-          buttonText: 'upload',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadResume,
           isLoading: isResumeLoading,
           filePath: resumeFilePath,
           showError: showError,
         ),
         DocumentUploadSection(
-          label: 'Scanned barangay clearance',
-          buttonText: 'upload',
+          label: 'Barangay clearance',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadBarangayClearance,
           isLoading: isClearanceLoading,
           filePath: barangayClearanceFilePath,
           showError: showError,
         ),
         DocumentUploadSection(
-          label: 'Scanned drivers license',
-          buttonText: 'upload',
+          label: 'Driver\'s license',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadDriversLicense,
           isLoading: isLicenseLoading,
           filePath: driversLicenseFilePath,
           showError: showError,
         ),
         DocumentUploadSection(
-          label: 'Picture of motorcycle OR/CR',
-          buttonText: 'upload',
+          label: 'Motorcycle OR/CR',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadMotorcycleORCRImage,
           isLoading: isMotorcycleImageLoading,
           filePath: motorcycleORCRImagePath,
           showError: showError,
         ),
         DocumentUploadSection(
-          label: 'Scanned copy of motorcycle OR/CR',
-          buttonText: 'upload',
+          label: 'Motorcycle OR/CR copy',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadScannedORCR,
           isLoading: isScannedORCRLoading,
           filePath: scannedORCRFilePath,
           showError: showError,
         ),
         DocumentUploadSection(
-          label: 'Digital Signature',
-          buttonText: 'upload',
+          label: 'Rider signature',
+          buttonText: 'Take a picture',
           onUploadPressed: onUploadDigitalSignature,
           isLoading: isSignatureLoading,
           filePath: digitalSignatureFilePath,

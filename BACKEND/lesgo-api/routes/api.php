@@ -94,44 +94,6 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-    // Legacy ping (keep for backward compatibility)
-    Route::get('/ping-legacy', function () {
-        $response = [
-            'message' => 'LeSGo API v1 OK',
-            'timestamp' => now()->toISOString(),
-            'environment' => app()->environment(),
-            'php_version' => PHP_VERSION,
-            'laravel_version' => app()->version(),
-            'server_port' => $_SERVER['SERVER_PORT'] ?? 'unknown',
-            'request_uri' => $_SERVER['REQUEST_URI'] ?? 'unknown',
-        ];
-
-        // Only check database/redis if they're configured
-        if (config('database.default') && config('database.connections.'.config('database.default'))) {
-            try {
-                \DB::connection()->getPdo();
-                $response['database'] = 'connected';
-            } catch (\Exception $e) {
-                $response['database'] = 'not configured or error: '.$e->getMessage();
-            }
-        } else {
-            $response['database'] = 'not configured';
-        }
-
-        if (config('cache.default') === 'redis' && config('database.redis.default')) {
-            try {
-                \Redis::ping();
-                $response['redis'] = 'connected';
-            } catch (\Exception $e) {
-                $response['redis'] = 'not configured or error: '.$e->getMessage();
-            }
-        } else {
-            $response['redis'] = 'not configured';
-        }
-
-        return response()->json($response);
-    });
-
     // AUTH (public + protected) - Stricter rate limiting
     Route::prefix('auth')->middleware('throttle:auth')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
@@ -200,7 +162,7 @@ Route::prefix('v1')->group(function () {
 
     // Payment webhooks (public — verified by X-CALLBACK-TOKEN, no Bearer token)
     Route::post('/webhooks/payments/{provider}', [PaymentController::class, 'webhook'])
-        ->middleware('throttle:60,1')
+        ->middleware('throttle:60,1,payment-webhook')
         ->whereIn('provider', ['xendit', 'paymongo', 'gcash', 'maya']);
 
     // Public Social Media endpoints
@@ -214,6 +176,11 @@ Route::prefix('v1')->group(function () {
        PROTECTED (ALL BELOW REQUIRE Bearer token)
     ========================= */
     Route::middleware(['auth:sanctum', 'throttle:authenticated', 'origin', 'registration.active'])->group(function () {
+        // In-app assistant: server-side Gemini relay (the API key never ships in the app).
+        Route::post('/assistant/gemini/{model}', [\App\Http\Controllers\Api\AssistantRelayController::class, 'generate'])
+            ->middleware('throttle:assistant')
+            ->where('model', '[A-Za-z0-9.-]+');
+
 
         // Users (admin list/create/delete; self read/update via controller checks)
         Route::middleware('role:admin')->group(function () {
@@ -293,6 +260,11 @@ Route::prefix('v1')->group(function () {
         Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus']);
         Route::post('/orders/{order}/upload-proof', [OrderController::class, 'uploadProof']);
         Route::post('/orders/{order}/feedback', [OrderController::class, 'submitFeedback']);
+        // Merchant: report or block the customer of an order (App Store Guideline 1.2)
+        Route::get('/orders/{order}/customer-safety', [\App\Http\Controllers\Api\MerchantCustomerSafetyController::class, 'show']);
+        Route::post('/orders/{order}/report-customer', [\App\Http\Controllers\Api\MerchantCustomerSafetyController::class, 'report'])->middleware('throttle:10,1,report-customer');
+        Route::post('/orders/{order}/block-customer', [\App\Http\Controllers\Api\MerchantCustomerSafetyController::class, 'block']);
+        Route::delete('/orders/{order}/block-customer', [\App\Http\Controllers\Api\MerchantCustomerSafetyController::class, 'unblock']);
         Route::get('/orders/{order}/receipt', [ReceiptController::class, 'show']);
         Route::get('/orders/{order}/tracking', [\App\Http\Controllers\Api\OrderTrackingController::class, 'trackOrder']);
         Route::get('/orders/{order}/driver-location', [\App\Http\Controllers\Api\OrderTrackingController::class, 'liveLocation']);
@@ -316,15 +288,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/wallets/my/wallet', [WalletController::class, 'myWallet']);
         Route::get('/wallets/my/transactions', [WalletController::class, 'myTransactions']);
         Route::get('/wallets/my/payouts', [WalletController::class, 'myPayouts']);
+        Route::get('/wallets/my/scheduled-payout', [\App\Http\Controllers\Api\ScheduledPayoutController::class, 'show'])->withoutMiddleware('registration.active');
+        Route::put('/wallets/my/scheduled-payout', [\App\Http\Controllers\Api\ScheduledPayoutController::class, 'update'])->withoutMiddleware('registration.active')->middleware('throttle:10,1,scheduled-payout');
         Route::get('/wallets/my/validation', [WalletController::class, 'myWalletValidation']);
         Route::get('/wallets/my/linked-accounts', [WalletController::class, 'linkedAccounts']);
         Route::post('/wallets/my/linked-accounts', [WalletController::class, 'linkAccount']);
         Route::delete('/wallets/my/linked-accounts/{provider}', [WalletController::class, 'unlinkAccount']);
         Route::post('/wallets/my/linked-accounts/{provider}/verify', [WalletController::class, 'verifyLinkedAccount']);
         Route::post('/wallets/my/topup', [WalletController::class, 'topUp'])
-            ->middleware('throttle:5,1'); // 5 top-up attempts per minute
+            ->middleware('throttle:5,1,wallet-topup'); // 5 top-up attempts per minute
         Route::post('/wallets/my/withdraw', [WalletController::class, 'withdraw'])
-            ->middleware('throttle:3,1'); // 3 withdrawal attempts per minute
+            ->middleware('throttle:3,1,wallet-withdraw'); // 3 withdrawal attempts per minute
         Route::get('/wallets/threshold', [WalletController::class, 'getThreshold']);
         Route::get('/wallets/{user_id}', [WalletController::class, 'showByUser'])
             ->whereNumber('user_id');
@@ -450,6 +424,16 @@ Route::prefix('v1')->group(function () {
             Route::put('/package-prices', [\App\Http\Controllers\Api\Admin\WalletSettingsController::class, 'updatePackagePrices']);
         });
 
+        // Admin processing of merchant withdrawal requests
+        Route::prefix('admin/merchant-withdrawals')->middleware('role:admin')->group(function () {
+            $c = \App\Http\Controllers\Api\Admin\MerchantWithdrawalAdminController::class;
+            Route::get('/', [$c, 'index']);
+            Route::post('/{withdrawal}/approve', [$c, 'approve']);
+            Route::post('/{withdrawal}/complete', [$c, 'complete']);
+            Route::post('/{withdrawal}/reject', [$c, 'reject']);
+            Route::post('/{withdrawal}/fail', [$c, 'fail']);
+        });
+
         // Admin merchant mission reset (non-production only)
         Route::post('/admin/merchant-missions/reset', [\App\Http\Controllers\Api\Admin\MerchantMissionAdminController::class, 'reset'])
             ->middleware('role:admin');
@@ -521,7 +505,6 @@ Route::prefix('v1')->group(function () {
             Route::post('/notifications/{notification}/read', [\App\Http\Controllers\Api\RealtimeController::class, 'markNotificationRead']);
             Route::post('/notifications/read-all', [\App\Http\Controllers\Api\RealtimeController::class, 'markAllNotificationsRead']);
             Route::get('/stats', [\App\Http\Controllers\Api\RealtimeController::class, 'stats']);
-            Route::post('/test-notification', [\App\Http\Controllers\Api\RealtimeController::class, 'testNotification']);
         });
 
         Route::post('/broadcasting/auth', [\App\Http\Controllers\Api\RealtimeController::class, 'broadcastAuth']);
@@ -539,7 +522,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/conversations/{conversation}/system-message', [\App\Http\Controllers\Api\ChatController::class, 'sendSystemMessage']);
             Route::post('/conversations/{conversation}/end', [\App\Http\Controllers\Api\ChatController::class, 'endConversation']);
             Route::post('/conversations/{conversation}/read', [\App\Http\Controllers\Api\ChatController::class, 'markMessagesAsRead']);
-            Route::post('/conversations/{conversation}/report', [\App\Http\Controllers\Api\ChatController::class, 'report'])->middleware('throttle:10,1');
+            Route::post('/conversations/{conversation}/report', [\App\Http\Controllers\Api\ChatController::class, 'report'])->middleware('throttle:10,1,chat-report');
             Route::post('/conversations/{conversation}/block', [\App\Http\Controllers\Api\ChatController::class, 'block']);
             Route::delete('/conversations/{conversation}/block', [\App\Http\Controllers\Api\ChatController::class, 'unblock']);
             Route::get('/unread-count', [\App\Http\Controllers\Api\ChatController::class, 'unreadCount']);
@@ -573,6 +556,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/{registrationFee}', [\App\Http\Controllers\Api\Admin\RegistrationFeeAdminController::class, 'show']);
             Route::post('/{registrationFee}/approve', [\App\Http\Controllers\Api\Admin\RegistrationFeeAdminController::class, 'approve']);
             Route::post('/{registrationFee}/waive', [\App\Http\Controllers\Api\Admin\RegistrationFeeAdminController::class, 'waive']);
+            Route::post('/{registrationFee}/exempt-renewal', [\App\Http\Controllers\Api\Admin\RegistrationFeeAdminController::class, 'exemptRenewal']);
             Route::post('/{registrationFee}/reject', [\App\Http\Controllers\Api\Admin\RegistrationFeeAdminController::class, 'reject']);
         });
 
@@ -625,10 +609,10 @@ Route::prefix('v1')->group(function () {
         // Merchant Withdrawal Requests
         Route::prefix('merchant/withdrawals')->group(function () {
             Route::get('/', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'index']);
-            Route::post('/', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'store'])->middleware('throttle:5,1');
+            Route::post('/', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'store'])->middleware('throttle:5,1,merchant-withdraw');
             Route::get('/summary', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'summary']);
             Route::get('/{id}', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'show']);
-            Route::post('/{id}/cancel', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'cancel'])->middleware('throttle:5,1');
+            Route::post('/{id}/cancel', [\App\Http\Controllers\Api\MerchantWithdrawalController::class, 'cancel'])->middleware('throttle:5,1,merchant-withdraw-cancel');
         });
 
         // ── ADVANCED ANALYTICS & BUSINESS INTELLIGENCE ────────────────────────
@@ -657,11 +641,11 @@ Route::prefix('v1')->group(function () {
             Route::prefix('2fa')->group(function () {
                 Route::post('/setup', [\App\Http\Controllers\Api\SecurityController::class, 'setup2FA']);
                 Route::post('/verify', [\App\Http\Controllers\Api\SecurityController::class, 'verify2FA'])
-                    ->middleware('throttle:10,1');
+                    ->middleware('throttle:10,1,2fa-verify');
                 Route::post('/disable', [\App\Http\Controllers\Api\SecurityController::class, 'disable2FA'])
-                    ->middleware('throttle:5,1');
+                    ->middleware('throttle:5,1,2fa-disable');
                 Route::post('/backup-codes/regenerate', [\App\Http\Controllers\Api\SecurityController::class, 'regenerateBackupCodes'])
-                    ->middleware('throttle:5,1');
+                    ->middleware('throttle:5,1,2fa-backup-codes');
             });
 
             // Biometric Authentication

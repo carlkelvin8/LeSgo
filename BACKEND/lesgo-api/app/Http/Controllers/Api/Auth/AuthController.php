@@ -23,6 +23,9 @@ use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
+    private const PROFILE_PHOTO_LOCKED_MESSAGE =
+        'Your profile photo is the selfie taken when you registered and cannot be changed.';
+
     private function verifySensitiveAction(User $user, array $credentials): bool
     {
         if (!empty($credentials['password'])) {
@@ -96,21 +99,21 @@ class AuthController extends Controller
 
         try {
         $user = DB::transaction(function () use ($validated, $documentPaths) {
-            $hasPhoneProof = !empty($validated['phone_verification_token']);
-            if ($hasPhoneProof) {
-                \App\Services\RegistrationPhoneProof::consume($validated['phone'], $validated['phone_verification_token']);
-            }
+            $phone = \App\Services\RegistrationPhoneProof::consumeForPhone(
+                $validated['phone'],
+                $validated['phone_verification_token'],
+            );
             $user = User::create([
                 'name'          => $validated['name'],
                 'email'         => $validated['email'],
-                'phone_number'  => $validated['phone_number'] ?? $validated['phone'] ?? null,
-                'phone_verified_at' => $hasPhoneProof ? now() : null,
+                'phone_number'  => $phone,
+                'phone_verified_at' => now(),
                 'date_of_birth' => $validated['date_of_birth'] ?? null,
                 'address_line1' => $validated['address_line_1'] ?? null,
                 'address_line2' => $validated['address_line_2'] ?? null,
-                'profile_picture' => $validated['role'] === 'customer'
-                    ? ($documentPaths['selfie_path'] ?? null)
-                    : null,
+                // The registration selfie is the user's profile photo for every account type.
+                'profile_picture' => $documentPaths['selfie_path'] ?? null,
+                'profile_photo_url' => $documentPaths['selfie_path'] ?? null,
                 'referral_code' => strtoupper(\Illuminate\Support\Str::random(8)),
                 'referred_by'   => $validated['role'] === 'customer'
                     ? ($validated['referral_code'] ?? null)
@@ -293,7 +296,17 @@ class AuthController extends Controller
             }
         }
 
-        AuditLogger::logAuth('login', $user->id, true);
+        // Audit storage can be temporarily unavailable or out of sync during a
+        // deployment. Authentication should still complete; the failure is
+        // recorded to the application log for operators to investigate.
+        try {
+            AuditLogger::logAuth('login', $user->id, true);
+        } catch (\Throwable $e) {
+            \Log::warning('Authentication audit logging failed after login', [
+                'user_id' => $user->id,
+                'exception' => $e::class,
+            ]);
+        }
 
         if ($request->boolean('revoke_others', false)) {
             $this->authService->revokeAllTokens($user);
@@ -389,12 +402,30 @@ class AuthController extends Controller
     {
         $validated = $request->validated();
         $user = $request->user();
+        $phoneProof = $validated['phone_verification_token'] ?? null;
+        unset($validated['phone_verification_token']);
+
+        // The profile photo is the live selfie taken during registration and
+        // cannot be replaced. Refuse a new image; ignore an echoed current URL
+        // (older app versions send it back with every profile save).
+        $sentPhoto = (string) ($validated['profile_photo_url'] ?? $validated['profile_picture'] ?? '');
+        if (str_starts_with($sentPhoto, 'data:image')) {
+            return response()->json([
+                'success' => false,
+                'message' => self::PROFILE_PHOTO_LOCKED_MESSAGE,
+                'error_code' => 'PROFILE_PHOTO_LOCKED',
+            ], 403);
+        }
+        unset($validated['profile_photo_url'], $validated['profile_picture']);
 
         // Handle base64 profile photo
         if (isset($validated['profile_photo_url']) && str_starts_with($validated['profile_photo_url'], 'data:image')) {
             try {
-                // Delete old profile picture if exists
-                MediaStorageService::deleteIfExists($user->profile_photo_url);
+                // Delete the old picture only if it is this user's own upload.
+                $oldPhoto = $user->getRawOriginal('profile_photo_url');
+                if (MediaStorageService::isOwnedProfilePath((int) $user->id, $oldPhoto)) {
+                    MediaStorageService::deleteIfExists($oldPhoto);
+                }
 
                 // Extract base64 data
                 $image = $validated['profile_photo_url'];
@@ -422,6 +453,43 @@ class AuthController extends Controller
             );
         }
 
+        // Email and phone are sign-in and recovery identifiers. A stolen
+        // session must not be able to swap them and then take the account
+        // over through password reset or OTP login.
+        $consumedPhoneVerificationKey = null;
+        if (array_key_exists('email', $validated)
+            && strtolower((string) $validated['email']) !== strtolower((string) $user->email)) {
+            if (empty($validated['current_password'])
+                || ! Hash::check($validated['current_password'], (string) $user->password)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Enter your current password to change your email.',
+                    'error_code' => 'EMAIL_CHANGE_REQUIRES_PASSWORD',
+                ], 422);
+            }
+        }
+
+        // Customers change their number through the in-app OTP step; the
+        // rider/merchant apps do not send one yet, so they are not gated here.
+        $newPhoneDigits = preg_replace('/\D/', '', (string) ($validated['phone_number'] ?? ''));
+        $oldPhoneDigits = preg_replace('/\D/', '', (string) $user->phone_number);
+        // New app versions send the one-time phone_verification_token; older
+        // ones rely on the verify-OTP call having marked the number in cache.
+        if ($user->isCustomer() && $phoneProof === null && $newPhoneDigits !== ''
+            && substr($newPhoneDigits, -10) !== substr($oldPhoneDigits, -10)) {
+            $phoneKey = RegistrationDocumentService::phoneVerificationCacheKey($validated['phone_number']);
+            if (! \Illuminate\Support\Facades\Cache::has($phoneKey)) {
+                $message = 'Verify your new phone number with the code we send you before saving it.';
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                    'error_code' => 'PHONE_CHANGE_REQUIRES_OTP',
+                    'errors' => ['phone_verification_token' => [$message]],
+                ], 422);
+            }
+            $consumedPhoneVerificationKey = $phoneKey;
+        }
+
         // Verify current password if changing password
         if (isset($validated['password'])) {
             if (!Hash::check($validated['current_password'], $user->password)) {
@@ -442,18 +510,62 @@ class AuthController extends Controller
         $auditFields = array_values(array_diff(array_keys($validated), ['password']));
         $oldData = $user->only($auditFields);
 
+        // A client may only point its profile at an image it uploaded itself.
+        // Anything else (another user's object, an arbitrary URL) is refused,
+        // and it is never deleted on the next change.
+        $userId = (int) $user->id;
+        $pictureOwned = isset($validated['profile_picture'])
+            && MediaStorageService::isOwnedProfilePath($userId, $validated['profile_picture']);
+        $photoOwned = isset($validated['profile_photo_url'])
+            && MediaStorageService::isOwnedProfilePath($userId, $validated['profile_photo_url']);
+
+        if ((isset($validated['profile_picture']) && ! $pictureOwned)
+            || (isset($validated['profile_photo_url']) && ! $photoOwned && ! $pictureOwned)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Upload a profile picture first, then use the returned path.',
+            ], 422);
+        }
+
         $previousPicture = null;
-        if (isset($validated['profile_picture'])) {
+        if ($pictureOwned) {
             $previousPicture = $user->getRawOriginal('profile_picture');
             $validated['profile_picture'] = MediaStorageService::normalizeStoredPath(
                 $validated['profile_picture']
             );
-        } elseif (isset($validated['profile_photo_url'])) {
+            if (isset($validated['profile_photo_url'])) {
+                // Keep both columns on the same verified object.
+                $validated['profile_photo_url'] = $validated['profile_picture'];
+            }
+        } elseif ($photoOwned) {
             $previousPicture = $user->getRawOriginal('profile_picture');
             $validated['profile_picture'] = $validated['profile_photo_url'];
         }
-        
-        $user->update($validated);
+
+        if ($previousPicture !== null
+            && (! MediaStorageService::isOwnedProfilePath($userId, $previousPicture)
+                || MediaStorageService::normalizeStoredPath($previousPicture) === $validated['profile_picture'])) {
+            $previousPicture = null;
+        }
+
+        if ($user->isCustomer() && array_key_exists('phone_number', $validated)) {
+            $otpVerified = $consumedPhoneVerificationKey !== null;
+            $user = DB::transaction(function () use ($user, $validated, $phoneProof, $otpVerified) {
+                $current = User::query()->lockForUpdate()->findOrFail($user->id);
+                $current->update(\App\Services\RegistrationPhoneProof::customerProfileAttributes(
+                    $current, $validated, $phoneProof, $otpVerified,
+                ));
+
+                return $current;
+            });
+        } else {
+            $user->update($validated);
+        }
+
+        if ($consumedPhoneVerificationKey !== null) {
+            // One verification authorizes one change.
+            \Illuminate\Support\Facades\Cache::forget($consumedPhoneVerificationKey);
+        }
 
         if ($previousPicture !== null) {
             try {
@@ -826,48 +938,12 @@ class AuthController extends Controller
      */
     public function uploadProfilePicture(Request $request): JsonResponse
     {
-        $request->validate([
-            'profile_picture' => 'required|image|mimes:jpeg,png,jpg,gif|max:5120', // 5MB max
-        ]);
-
-        $user = $request->user();
-
-        try {
-            $previousPicture = $user->getRawOriginal('profile_picture');
-            $file = $request->file('profile_picture');
-            $path = MediaStorageService::storeUploadedFile(
-                $file,
-                'uploads/profile/' . $user->id
-            );
-
-            $user->update(['profile_picture' => $path]);
-
-            try {
-                MediaStorageService::deleteIfExists($previousPicture);
-            } catch (\Throwable $cleanupError) {
-                \Log::warning('Old profile picture cleanup skipped', [
-                    'user_id' => $user->id,
-                    'error'   => $cleanupError->getMessage(),
-                ]);
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Profile picture uploaded successfully',
-                'profile_picture_url' => MediaStorageService::publicUrl($path),
-                'user' => $this->formatUserResponse($user->fresh()),
-            ]);
-        } catch (\Throwable $e) {
-            \Log::error('Profile picture upload failed', [
-                'user_id' => $user->id,
-                'error'   => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to upload profile picture: ' . $e->getMessage(),
-            ], 500);
-        }
+        // The profile photo is the live selfie taken during registration.
+        return response()->json([
+            'success' => false,
+            'message' => self::PROFILE_PHOTO_LOCKED_MESSAGE,
+            'error_code' => 'PROFILE_PHOTO_LOCKED',
+        ], 403);
     }
 
     /**
@@ -930,6 +1006,7 @@ class AuthController extends Controller
             'name',
             'email',
             'phone_number',
+            'phone_verified_at',
             'date_of_birth',
             'address_line1',
             'address_line2',
@@ -961,7 +1038,10 @@ class AuthController extends Controller
         // Include driver_profile if exists
         if ($user->driverProfile) {
             $profile = $user->driverProfile;
-            $plateNumber = $profile->plate_number ?? $profile->vehicle_plate;
+            // `vehicle_plate` is a legacy attribute that is not a column anymore; reading
+            // it as a property throws in strict model mode (non-production), which made
+            // login fail with a 500 for every rider who had no plate number yet.
+            $plateNumber = $profile->plate_number ?? ($profile->getAttributes()['vehicle_plate'] ?? null);
 
             $userData['driver_profile'] = [
                 'id' => $profile->id,

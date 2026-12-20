@@ -108,7 +108,7 @@ class PasswordResetService
                 return false;
             }
 
-            $user = User::where('email', $email)->lockForUpdate()->first();
+            $user = User::whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
             if (! $user) {
                 $challenge->markAsUsed();
 

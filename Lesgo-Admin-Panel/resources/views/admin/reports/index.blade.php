@@ -3,11 +3,31 @@
 @section('header', 'Reports')
 
 @section('actions')
-<form method="POST" action="{{ route('admin.reports.generate') }}" class="flex gap-2">@csrf<input type="date" name="report_date" value="{{ now()->subDay()->toDateString() }}" max="{{ now()->toDateString() }}" required class="border rounded-lg px-3 py-2 text-sm"><button class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-rotate mr-1"></i> Generate</button></form>
+<form method="POST" action="{{ route('admin.reports.generate') }}" class="flex flex-wrap items-end gap-2">@csrf<label class="text-xs text-gray-500">From<input type="date" name="date_from" value="{{ request('date_from', now()->subDay()->toDateString()) }}" max="{{ now()->toDateString() }}" required class="block border rounded-lg px-3 py-2 text-sm"></label><label class="text-xs text-gray-500">To<input type="date" name="date_to" value="{{ request('date_to', now()->subDay()->toDateString()) }}" max="{{ now()->toDateString() }}" class="block border rounded-lg px-3 py-2 text-sm"></label><button class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-rotate mr-1"></i> Generate</button></form>
 <a href="{{ route('admin.reports.export', request()->only(['date_from', 'date_to'])) }}" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-download mr-1"></i> Export CSV</a>
+<a href="{{ route('admin.reports.revenue') }}" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm"><i class="fas fa-chart-line mr-1"></i> Revenue Analytics</a>
 @endsection
 
 @section('content')
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+    <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-blue-500">
+        <p class="text-sm text-gray-500">Orders (30d)</p>
+        <p class="text-2xl font-bold text-gray-800">{{ number_format($liveSummary['orders_30d']) }}</p>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-green-500">
+        <p class="text-sm text-gray-500">Revenue (30d)</p>
+        <p class="text-2xl font-bold text-gray-800">₱{{ number_format($liveSummary['revenue_30d'], 2) }}</p>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-purple-500">
+        <p class="text-sm text-gray-500">Paid Transactions (30d)</p>
+        <p class="text-2xl font-bold text-gray-800">{{ number_format($liveSummary['transactions_30d']) }}</p>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-orange-500">
+        <p class="text-sm text-gray-500">New Users (30d)</p>
+        <p class="text-2xl font-bold text-gray-800">{{ number_format($liveSummary['new_users_30d']) }}</p>
+    </div>
+</div>
+
 <div class="bg-white rounded-xl shadow-sm p-4 mb-6">
     <x-filter-panel action="{{ request()->url() }}">
         <x-filter-input name="date_from" label="Date From" type="date" value="{{ request('date_from') }}" />

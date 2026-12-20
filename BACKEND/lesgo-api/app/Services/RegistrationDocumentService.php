@@ -140,6 +140,6 @@ class RegistrationDocumentService
 
     public static function phoneVerificationCacheKey(string $phone): string
     {
-        return 'phone_verified:' . preg_replace('/[^0-9]/', '', $phone);
+        return 'phone_verified:' . \App\Support\PhoneNumber::canonical($phone);
     }
 }

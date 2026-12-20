@@ -100,7 +100,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Paused'), findsNothing);
-    expect(find.text('Claim'), findsOneWidget);
+    expect(find.text('Claim reward'), findsOneWidget);
     expect(find.text('1/1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

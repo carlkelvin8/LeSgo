@@ -9,7 +9,6 @@ use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\RealtimeNotification;
 use App\Models\WebSocketConnection;
-use App\Events\OrderStatusUpdated;
 use App\Events\DriverLocationUpdated;
 use App\Events\ChatMessageSent;
 use App\Events\GeofenceEventTriggered;
@@ -126,10 +125,8 @@ class RealtimeService
                 }
             }
 
-            // Broadcast the event
-            broadcast(new OrderStatusUpdated($order, $previousStatus, $order->status, $metadata));
-
-            Log::info('Order status update broadcasted', [
+            // The status event itself is sent by OrderRealtimeObserver.
+            Log::info('Order status update notified', [
                 'order_id' => $order->id,
                 'previous_status' => $previousStatus,
                 'new_status' => $order->status,

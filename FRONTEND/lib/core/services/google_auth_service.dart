@@ -71,6 +71,8 @@ class GoogleAuthService {
   static Future<GoogleAuthResult> signIn(
     DioClient dioClient, {
     required String authMode,
+    String? phoneNumber,
+    String? phoneVerificationToken,
   }) async {
     if (!_isConfigured) {
       return GoogleAuthResult(
@@ -80,6 +82,7 @@ class GoogleAuthService {
       );
     }
 
+    final String idToken;
     try {
       // Trigger the Google sign-in flow
       final GoogleSignInAccount? googleUser;
@@ -121,22 +124,32 @@ class GoogleAuthService {
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
 
-      final idToken = googleAuth.idToken;
+      final token = googleAuth.idToken;
 
-      if (idToken == null) {
+      if (token == null) {
         return GoogleAuthResult(
           success: false,
           error: 'Failed to get Google ID token',
         );
       }
 
-      return _authenticateWithBackend(dioClient, idToken, authMode: authMode);
+      idToken = token;
     } catch (e) {
       return GoogleAuthResult(
         success: false,
         error: 'Google sign-in error: ${e.runtimeType}: $e',
       );
     }
+
+    // Outside the try block so errors from the backend call propagate exactly
+    // as before (the previous un-awaited return was never caught here).
+    return _authenticateWithBackend(
+      dioClient,
+      idToken,
+      authMode: authMode,
+      phoneNumber: phoneNumber,
+      phoneVerificationToken: phoneVerificationToken,
+    );
   }
 
   /// Complete a Google sign-in after the account requests a TOTP challenge.
@@ -175,6 +188,8 @@ class GoogleAuthService {
     String idToken, {
     String? twoFactorCode,
     required String authMode,
+    String? phoneNumber,
+    String? phoneVerificationToken,
   }) async {
     try {
       final response = await dioClient.dio.post(
@@ -183,6 +198,9 @@ class GoogleAuthService {
           'id_token': idToken,
           'device_name': 'mobile-app',
           'auth_mode': authMode,
+          if (phoneNumber != null) 'phone_number': phoneNumber,
+          if (phoneVerificationToken != null)
+            'phone_verification_token': phoneVerificationToken,
           if (twoFactorCode != null) 'two_factor_code': twoFactorCode,
         },
       );

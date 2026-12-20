@@ -41,14 +41,21 @@ class SupportTicket extends Model
         ];
     }
 
+    public const FINAL_STATUSES = ['resolved', 'closed', 'cancelled'];
+
+    public function scopeUnresolved($query)
+    {
+        return $query->whereNotIn('status', self::FINAL_STATUSES);
+    }
+
     public function user()
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class)->withTrashed();
     }
 
     public function assignee()
     {
-        return $this->belongsTo(User::class, 'assigned_to');
+        return $this->belongsTo(User::class, 'assigned_to')->withTrashed();
     }
 
     public function order()

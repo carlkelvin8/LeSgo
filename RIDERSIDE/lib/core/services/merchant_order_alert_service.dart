@@ -1,34 +1,41 @@
-import 'package:flutter/services.dart';
-import 'order_sound_alert_service.dart';
-import 'push_notification_service.dart';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'fcm_service.dart';
+import 'order_sound_alert_service.dart';
+
+/// Rings and shows a banner when a new order reaches the merchant.
 class MerchantOrderAlertService {
   MerchantOrderAlertService._();
 
-  static Future<void> alertNewOrder({required String orderRef, bool playSound = true}) async {
-    // Play persistent looping sound for merchant orders
-    if (playSound) {
-      try {
-        await OrderSoundAlertService().playOrderAlert();
-      } catch (e) {
-        // Fallback to system sound if custom sound fails
-        try {
-          await SystemSound.play(SystemSoundType.alert);
-        } catch (_) {}
-      }
-    }
+  /// Shows the banner; replaced in tests.
+  @visibleForTesting
+  static Future<void> Function({required String title, required String body, String? payload})
+      showBanner = FcmService.instance.showOrderAlertNotification;
 
-    await PushNotificationService.show(
+  /// Returns once the banner is up; the alarm keeps ringing until the
+  /// merchant opens their orders. Whether it rings is the merchant's saved
+  /// sound setting, read by [OrderSoundAlertService].
+  static Future<void> alertNewOrder({required String orderRef}) async {
+    // Alarm first: it must ring even when the banner can't be shown
+    // (notifications turned off for the app).
+    unawaited(OrderSoundAlertService().playOrderAlert().catchError((Object _) async {
+      // The alarm could not start; at least make the system alert sound.
+      try {
+        await SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+    }));
+
+    await showBanner(
       title: 'New Order!',
       body: '$orderRef is waiting for your acceptance.',
       payload: 'merchant_order',
-      channelId: 'lezgo_merchant_orders',
-      channelName: 'Merchant Orders',
     );
   }
-  
-  /// Stop persistent order alert sound
-  static Future<void> acknowledgeOrderAlert() async {
-    await OrderSoundAlertService().acknowledgeOrderAlert();
-  }
+
+  /// Stop the ringing.
+  static Future<void> acknowledgeOrderAlert() =>
+      OrderSoundAlertService().acknowledgeOrderAlert();
 }

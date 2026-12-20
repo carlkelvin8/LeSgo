@@ -48,6 +48,17 @@ class LiveTrackingController extends Controller
             return $this->error('Forbidden', 403);
         }
 
+        // A position is only published on a delivery this rider is working;
+        // otherwise it would reach another customer's live map. The ping itself
+        // is still recorded, so an app that is a step behind is not refused.
+        if (! empty($validated['order_id'])
+            && ! $driverProfile->orders()
+                ->whereKey($validated['order_id'])
+                ->whereIn('status', ['accepted', 'ready_for_pickup', 'driver_arrived_at_pickup', 'picked_up', 'in_progress'])
+                ->exists()) {
+            unset($validated['order_id']);
+        }
+
         // Create location record
         $location = DriverLocation::create([
             'driver_id' => $driverProfile->user_id,
@@ -166,7 +177,7 @@ class LiveTrackingController extends Controller
     /**
      * Get live order tracking information.
      */
-    public function getOrderTracking($orderId): JsonResponse
+    public function getOrderTracking(Request $request, $orderId): JsonResponse
     {
         $order = Order::with([
             'driverProfile.user:id,name,phone_number',
@@ -176,6 +187,10 @@ class LiveTrackingController extends Controller
 
         if (!$order) {
             return $this->error('Order not found.', 404);
+        }
+
+        if (! $this->canTrackOrder($request->user(), $order)) {
+            return $this->error('Forbidden', 403);
         }
 
         $trackingData = [
@@ -349,12 +364,16 @@ class LiveTrackingController extends Controller
     /**
      * Get ETA for an order.
      */
-    public function getEta($orderId): JsonResponse
+    public function getEta(Request $request, $orderId): JsonResponse
     {
         $order = Order::with('driverProfile.user')->find($orderId);
 
         if (!$order) {
             return $this->error('Order not found.', 404);
+        }
+
+        if (! $this->canTrackOrder($request->user(), $order)) {
+            return $this->error('Forbidden', 403);
         }
 
         if (!$order->driverProfile) {
@@ -683,5 +702,21 @@ class LiveTrackingController extends Controller
         }
 
         return $points;
+    }
+
+    private function canTrackOrder($user, Order $order): bool
+    {
+        if ($user->isAdmin() || (int) $user->id === (int) $order->customer_id) {
+            return true;
+        }
+
+        $driverId = $user->driverProfile?->id;
+        if ($driverId !== null && (int) $driverId === (int) $order->driver_id) {
+            return true;
+        }
+
+        $partnerId = $user->workingPartnerId();
+
+        return $partnerId !== null && $partnerId === (int) $order->partner_id;
     }
 }

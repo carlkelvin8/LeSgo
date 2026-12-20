@@ -215,6 +215,29 @@ class MediaStorageService
         return ltrim($value, '/');
     }
 
+    /**
+     * Whether a stored path is a profile image that this user uploaded.
+     *
+     * Client-supplied paths must pass this before being saved or deleted;
+     * otherwise a user could point their profile at someone else's object and
+     * have the server delete it on the next change.
+     */
+    public static function isOwnedProfilePath(int $userId, ?string $path): bool
+    {
+        $relative = self::normalizeStoredPath($path);
+        if ($relative === null || $relative === '') {
+            return false;
+        }
+
+        if (str_starts_with($relative, 'http://') || str_starts_with($relative, 'https://')
+            || str_contains($relative, '..') || str_contains($relative, "\0")) {
+            return false;
+        }
+
+        return str_starts_with($relative, "uploads/profile/{$userId}/")
+            || str_starts_with($relative, "profile_pictures/{$userId}_");
+    }
+
     public static function publicUrl(?string $path): ?string
     {
         if ($path === null || trim($path) === '') {

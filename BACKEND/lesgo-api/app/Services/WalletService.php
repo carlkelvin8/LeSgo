@@ -10,15 +10,23 @@ use Illuminate\Support\Facades\DB;
 
 class WalletService
 {
+    /**
+     * Retries for PostgreSQL deadlocks (40P01) / serialization failures (40001). Laravel only retries a
+     * top-level transaction and only for those errors; the closure is fully rolled back first, so a
+     * retry cannot apply a credit or debit twice. Inside an outer transaction no retry happens.
+     */
+    private const DEADLOCK_RETRIES = 3;
+
     public static function credit(
         User $user,
         float $amount,
         string $description,
         ?string $sourceType = null,
         ?int $sourceId = null,
+        ?string $idempotencyKey = null,
     ): WalletTransaction {
         // DB work isolated — cache cleared AFTER commit so an error never rolls back the payment.
-        $transaction = DB::transaction(function () use ($user, $amount, $description, $sourceType, $sourceId) {
+        $transaction = DB::transaction(function () use ($user, $amount, $description, $sourceType, $sourceId, $idempotencyKey) {
             $wallet = self::lockWalletForUser($user);
             $before = (float) $wallet->balance;
 
@@ -30,13 +38,14 @@ class WalletService
                 'type' => 'credit',
                 'source_type' => $sourceType,
                 'source_id' => $sourceId,
+                'idempotency_key' => $idempotencyKey,
                 'amount' => $amount,
                 'balance_before' => $before,
                 'balance_after' => (float) $wallet->balance,
                 'description' => $description,
                 'created_by' => $user->id,
             ]);
-        });
+        }, self::DEADLOCK_RETRIES);
 
         // Safe to fail — stale cache will just expire on its own.
         try {
@@ -76,7 +85,7 @@ class WalletService
                 'description' => $description,
                 'created_by' => $user->id,
             ]);
-        });
+        }, self::DEADLOCK_RETRIES);
 
         try {
             CacheService::forgetByPattern("wallets:user:{$user->id}:*");
@@ -88,23 +97,35 @@ class WalletService
 
     public static function completeTopUp(WalletTopUp $topUp): bool
     {
+        self::creditTopUpOnce($topUp);
+
+        return true;
+    }
+
+    /**
+     * Credit a paid top-up exactly once. Returns true only for the call that
+     * actually credited the wallet, so callers can notify the user once.
+     */
+    public static function creditTopUpOnce(WalletTopUp $topUp): bool
+    {
         if ($topUp->isPaid()) {
-            return true;
+            return false;
         }
 
         $userId = $topUp->user_id;
+        $credited = false;
 
-        DB::transaction(function () use ($topUp) {
+        DB::transaction(function () use ($topUp, &$credited) {
             $locked = WalletTopUp::whereKey($topUp->id)->lockForUpdate()->first();
 
-            if ($locked->isPaid()) {
+            if (! $locked || $locked->isPaid()) {
                 return;
             }
 
             self::credit(
                 $locked->user,
                 (float) $locked->amount,
-                'LesPay top-up via Xendit',
+                'LesPay top-up via '.self::providerLabel($locked->provider ?? null),
                 WalletTopUp::class,
                 $locked->id,
             );
@@ -113,7 +134,9 @@ class WalletService
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
-        });
+
+            $credited = true;
+        }, self::DEADLOCK_RETRIES);
 
         // Clear cache outside the transaction.
         try {
@@ -121,7 +144,16 @@ class WalletService
         } catch (\Throwable) {
         }
 
-        return true;
+        return $credited;
+    }
+
+    private static function providerLabel(?string $provider): string
+    {
+        return match (strtolower((string) $provider)) {
+            'paymongo' => 'PayMongo',
+            'xendit', '' => 'Xendit',
+            default => ucfirst(strtolower((string) $provider)),
+        };
     }
 
     private static function lockWalletForUser(User $user): Wallet

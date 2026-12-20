@@ -13,6 +13,7 @@ export 'global/googlemaps/map_widget.dart';
 export 'global/googlemaps/map_zoom_controls.dart';
 export 'global/googlemaps/map_toggle_button.dart';
 export 'global/googlemaps/fullscreen_map_overlay.dart';
+export 'global/googlemaps/map_location_picker.dart';
 export 'global/googlemaps/map_search_bar.dart';
 export 'global/googlemaps/map_place_preview_card.dart';
 export 'global/googlemaps/map_expand_hint.dart';

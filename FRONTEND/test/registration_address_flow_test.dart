@@ -28,6 +28,8 @@ class _Geocoder extends GeocodingPlatform {
 class _Registration extends StateNotifier<RegisterState>
     with AddressNotifier, SubmitNotifier {
   _Registration(super.state);
+
+  RegisterState get currentState => state;
 }
 
 class _CaptureRegistration implements AuthRemoteDataSource {
@@ -49,6 +51,17 @@ class _CaptureRegistration implements AuthRemoteDataSource {
 }
 
 void main() {
+  test('registration stops locally when the OTP proof is missing', () async {
+    final notifier = _Registration(
+      RegisterState(data: RegisterRequest(phoneNumber: '+639171234570')),
+    );
+    addTearDown(notifier.dispose);
+
+    expect(await notifier.submitRegistration(), isFalse);
+    expect(notifier.currentState.error, contains('OTP'));
+  });
+
+
   test(
     'registration sends barangay, landmark, default choice and referral',
     () async {
@@ -123,7 +136,7 @@ void main() {
         geocoder.fail = fail;
         await notifier.updateSelectedLocation(const LatLng(18.607, 121.083));
         expect(notifier.state.isLoading, false);
-        expect(notifier.state.error, fail ? isNotNull : isNull);
+        expect(notifier.currentState.error, fail ? isNotNull : isNull);
         expect(notifier.state.data.address!.latitude, 18.607);
         expect(notifier.state.data.address!.longitude, 121.083);
         expect(notifier.state.data.address!.barangay, 'Buenavista');
@@ -148,6 +161,6 @@ void main() {
     addTearDown(notifier.dispose);
     expect(await notifier.saveAddress(), false);
     expect(notifier.state.isLoading, false);
-    expect(notifier.state.error, contains('select your address on the map'));
+    expect(notifier.currentState.error, contains('select your address on the map'));
   });
 }

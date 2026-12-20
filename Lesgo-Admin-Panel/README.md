@@ -20,10 +20,10 @@ Operations and management dashboard for LesGo Courier Service, built with Larave
 
 ## Requirements
 
-- PHP 8.3 or newer (with `pdo_pgsql` for production)
+- PHP 8.3 or newer with `pdo_mysql`
 - Composer
 - Node.js and npm
-- PostgreSQL 14+ — the admin panel MUST connect to the **same database as the LesGo API** so fee approvals/waivers are visible to the API. A separate MySQL database will silently break driver/merchant activation.
+- MySQL 8.0 or newer
 
 ## Installation
 
@@ -43,21 +43,22 @@ Operations and management dashboard for LesGo Courier Service, built with Larave
    php artisan key:generate
    ```
 
-3. Point the admin panel at the **same database the API uses**. Copy the
-   connection values from the API's `.env` (PostgreSQL, database `lesgo_api`).
-   Do not create a separate `lesgo_admin` database — the admin panel must write
-   into the API's database for fee approvals/waivers to take effect.
+3. Create the MySQL database.
 
-   ```dotenv
-   DB_CONNECTION=pgsql
-   DB_HOST=127.0.0.1
-   DB_PORT=5432
-   DB_DATABASE=lesgo_api
-   DB_USERNAME=postgres
-   DB_PASSWORD=
+   ```sql
+   CREATE DATABASE lesgo_admin CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
 
-4. Update the credentials in `.env` if your setup differs from the defaults.
+4. Update the credentials in `.env` if your MySQL setup differs from the defaults.
+
+   ```dotenv
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=lesgo_admin
+   DB_USERNAME=root
+   DB_PASSWORD=
+   ```
 
 5. Build and initialize the application.
 

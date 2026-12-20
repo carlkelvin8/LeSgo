@@ -118,7 +118,7 @@ class AnalyticsController extends Controller
                     ];
                 });
         } elseif ($period === 'weekly') {
-            $revenueData = $query->selectRaw('YEARWEEK(created_at) as week, COUNT(*) as orders, SUM(COALESCE(actual_fare, estimated_fare)) as revenue')
+            $revenueData = $query->selectRaw(\App\Support\SqlDate::yearWeek('created_at').' as week, COUNT(*) as orders, SUM(COALESCE(actual_fare, estimated_fare)) as revenue')
                 ->groupBy('week')
                 ->orderBy('week')
                 ->get()
@@ -130,7 +130,7 @@ class AnalyticsController extends Controller
                     ];
                 });
         } else {
-            $revenueData = $query->selectRaw('YEAR(created_at) as year, MONTH(created_at) as month, COUNT(*) as orders, SUM(COALESCE(actual_fare, estimated_fare)) as revenue')
+            $revenueData = $query->selectRaw(\App\Support\SqlDate::year('created_at').' as year, '.\App\Support\SqlDate::month('created_at').' as month, COUNT(*) as orders, SUM(COALESCE(actual_fare, estimated_fare)) as revenue')
                 ->groupBy('year', 'month')
                 ->orderBy('year')
                 ->orderBy('month')
@@ -299,7 +299,7 @@ class AnalyticsController extends Controller
             ->map(function ($service) {
                 // Get peak hours for this service
                 $peakHours = Order::where('service_id', $service->id)
-                    ->selectRaw('HOUR(created_at) as hour, COUNT(*) as count')
+                    ->selectRaw(\App\Support\SqlDate::hour('created_at').' as hour, COUNT(*) as count')
                     ->groupBy('hour')
                     ->orderByDesc('count')
                     ->limit(5)

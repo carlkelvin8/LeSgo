@@ -1,7 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geocoding/geocoding.dart';
+import '../../../../core/services/address_geocoder.dart';
+import '../../../../core/utils/ph_address.dart';
 import 'register_state.dart';
 import '../../../../domain/entities/auth/register/address_request.dart';
 
@@ -60,104 +61,40 @@ mixin AddressNotifier on StateNotifier<RegisterState> {
   ) async {
     state = state.copyWith(selectedLocation: location, isLoading: true);
 
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      await _updateAddressFromComponents(location, addressComponents);
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Parse formatted address and update state
-      await _parseAndUpdateAddressFromFormatted(location, formattedAddress);
-    } else {
-      // Fallback to reverse geocoding
+    final ph = addressComponents != null && addressComponents.isNotEmpty
+        ? PhAddressParser.fromComponentMap(addressComponents)
+        : PhAddressParser.fromFormattedAddress(formattedAddress ?? '');
+    if (ph.isEmpty) {
       await _getAddressFromLocation(location);
+      return;
     }
+    _applyAddress(location, ph);
   }
 
-  Future<void> _updateAddressFromComponents(
-    LatLng location,
-    Map<String, String> components,
-  ) async {
-    try {
-      final currentAddress = state.data.address ?? Address();
-
-      final houseNumber = components['houseNumber'] ?? '';
-      final streetName = components['streetName'] ?? '';
-      final zipCode = components['zipCode'] ?? '';
-      final barangay = components['barangay'] ?? '';
-      final city = components['city'] ?? '';
-      final province = components['province'] ?? '';
-
-      state = state.copyWith(
-        data: state.data.copyWith(
-          address: currentAddress.copyWith(
-            houseNumber: houseNumber,
-            streetName: streetName,
-            zipCode: zipCode,
-            barangay: barangay,
-            city: city,
-            municipality: city,
-            province: province,
-            latitude: location.latitude,
-            longitude: location.longitude,
-          ),
+  void _applyAddress(LatLng location, PhAddress ph) {
+    state = state.copyWith(
+      data: state.data.copyWith(
+        address: (state.data.address ?? Address()).copyWith(
+          houseNumber: [
+            ph.blockLot,
+            ph.houseNumber,
+          ].where((p) => p.isNotEmpty).join(' '),
+          streetName: ph.street,
+          subdivision: ph.subdivision,
+          barangay: ph.barangay,
+          city: ph.city,
+          municipality: ph.city,
+          province: ph.province,
+          zipCode: ph.zip,
+          latitude: location.latitude,
+          longitude: location.longitude,
         ),
-        locationName: streetName.isNotEmpty
-            ? streetName
-            : (barangay.isNotEmpty ? barangay : 'Selected Location'),
-        isLoading: false,
-      );
-    } catch (e) {
-      // Fallback to reverse geocoding on error
-      await _getAddressFromLocation(location);
-    }
-  }
-
-  Future<void> _parseAndUpdateAddressFromFormatted(
-    LatLng location,
-    String formattedAddress,
-  ) async {
-    try {
-      final parts = formattedAddress.split(',').map((e) => e.trim()).toList();
-      final currentAddress = state.data.address ?? Address();
-
-      String streetName = '';
-      String city = '';
-      String province = '';
-      String barangay = '';
-
-      if (parts.isNotEmpty) {
-        streetName = parts[0];
-      }
-      if (parts.length >= 2) {
-        city = parts[1];
-      }
-      if (parts.length >= 3) {
-        province = parts[2];
-      }
-      if (parts.length >= 4) {
-        barangay = parts[0]; // Use first part as barangay if available
-      }
-
-      state = state.copyWith(
-        data: state.data.copyWith(
-          address: currentAddress.copyWith(
-            streetName: streetName,
-            city: city,
-            municipality: city,
-            province: province,
-            barangay: barangay,
-            latitude: location.latitude,
-            longitude: location.longitude,
-          ),
-        ),
-        locationName: streetName.isNotEmpty
-            ? streetName
-            : (barangay.isNotEmpty ? barangay : 'Selected Location'),
-        isLoading: false,
-      );
-    } catch (e) {
-      // Fallback to reverse geocoding on error
-      await _getAddressFromLocation(location);
-    }
+      ),
+      locationName: ph.street.isNotEmpty
+          ? ph.street
+          : (ph.barangay.isNotEmpty ? ph.barangay : 'Selected Location'),
+      isLoading: false,
+    );
   }
 
   Future<void> _getAddressFromLocation(LatLng location) async {
@@ -172,42 +109,9 @@ mixin AddressNotifier on StateNotifier<RegisterState> {
       ),
     );
     try {
-      List<Placemark> placemarks = await placemarkFromCoordinates(
-        location.latitude,
-        location.longitude,
-      );
-
-      if (placemarks.isNotEmpty) {
-        final place = placemarks.first;
-        final currentAddress = state.data.address ?? Address();
-
-        final streetName = place.thoroughfare ?? place.street ?? '';
-        final houseNumber = place.subThoroughfare ?? '';
-
-        final province =
-            place.subAdministrativeArea ?? place.administrativeArea ?? '';
-        final city = place.locality ?? '';
-        final barangay = place.subLocality ?? '';
-
-        state = state.copyWith(
-          data: state.data.copyWith(
-            address: currentAddress.copyWith(
-              houseNumber: houseNumber,
-              streetName: streetName,
-              barangay: barangay,
-              city: city,
-              municipality: city,
-              province: province,
-              zipCode: place.postalCode ?? '',
-              latitude: location.latitude,
-              longitude: location.longitude,
-            ),
-          ),
-          locationName: streetName.isNotEmpty
-              ? streetName
-              : (barangay.isNotEmpty ? barangay : 'Selected Location'),
-          isLoading: false,
-        );
+      final ph = await AddressGeocoder(strict: true).reverse(location);
+      if (ph != null && !ph.isEmpty) {
+        _applyAddress(location, ph);
       }
     } catch (e) {
       state = state.copyWith(

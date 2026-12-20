@@ -21,6 +21,7 @@ class WalletTransaction extends Model
         'balance_after',
         'description',
         'reference',
+        'idempotency_key',
         'created_by',
     ];
 

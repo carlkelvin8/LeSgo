@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Partner extends Model
 {
+    public const STATUSES = ['pending', 'approved', 'active', 'closed', 'rejected', 'suspended'];
+
     use HasFactory;
 
     protected $fillable = [
@@ -43,6 +45,7 @@ class Partner extends Model
             'tags' => 'array',
             'cuisine_types' => 'array',
             'opening_hours' => 'array',
+            'documents' => 'array',
             'is_open' => 'boolean',
             'is_featured' => 'boolean',
             'accepts_online_payment' => 'boolean',
@@ -52,7 +55,7 @@ class Partner extends Model
 
     public function user()
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class)->withTrashed();
     }
 
     public function services()

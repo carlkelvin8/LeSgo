@@ -1,8 +1,12 @@
+import 'dart:io';
+
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lezgo_rider/data/data_source/dto/auth/register_driver_request_dto.dart';
 import 'package:lezgo_rider/data/data_source/dto/auth/register_driver_response_dto.dart';
+import 'package:lezgo_rider/data/data_source/helpers/register_driver_form_builder.dart';
 import 'package:lezgo_rider/presentation/provider/auth/rider_auth_provider.dart';
 import 'package:lezgo_rider/presentation/provider/register/register_provider.dart';
 import 'package:lezgo_rider/presentation/provider/register/riderside/rider_register_info_provider.dart';
@@ -10,6 +14,39 @@ import 'package:lezgo_rider/presentation/screens/register/rider/register_info_sc
 import 'package:lezgo_rider/presentation/screens/register/registration_terms_screen.dart';
 
 void main() {
+  test(
+    'rider signature capture produces a PDF for the registration API',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final temp = await Directory.systemTemp.createTemp(
+        'rider-signature-test',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final photo = await File(
+        'assets/images/affiliate.png',
+      ).copy('${temp.path}/signature.png');
+
+      await container
+          .read(registerInfoProvider.notifier)
+          .uploadDigitalSignature(() async => XFile(photo.path));
+
+      final state = container.read(registerInfoProvider);
+      final pdfPath = state.digitalSignatureFilePath;
+      expect(state.errorMessage, isNull);
+      expect(state.isSignatureLoading, isFalse);
+      expect(pdfPath, endsWith('.pdf'));
+      final pdfBytes = await File(pdfPath!).readAsBytes();
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+      expect(
+        validateRegisterDriverDocuments({
+          RegisterDriverDocumentFields.digitalSignature: pdfPath,
+        }),
+        isNull,
+      );
+    },
+  );
+
   testWidgets('direct rider details route shows terms until accepted', (
     tester,
   ) async {

@@ -86,7 +86,7 @@ Allow single user to have multiple roles (customer + driver). This requires:
 
 1. **Keep current account for RIDER/DRIVER app**
    - Email: `alcantarawilson0506@gmail.com`
-   - Password: `ZoeZayn1423!`
+   - Password: (removed: this password was exposed in a public repo and must be reset)
    - Use: Rider/Merchant app
 
 2. **Create NEW customer account**

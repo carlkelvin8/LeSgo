@@ -23,6 +23,7 @@ class StoreOrderRequest extends FormRequest
             // Core
             'service_id' => ['required', 'integer', 'exists:services,id'],
             'partner_id' => ['nullable', 'integer', 'exists:partners,id'],
+            'partner_branch_id' => ['nullable', 'integer'],
             'scheduled_at' => ['nullable', 'date'],
             'scheduled_delivery_time' => ['nullable', 'date', 'after:now'],
             'estimated_distance_m' => ['nullable', 'integer', 'min:0', 'max:30000'],
@@ -38,7 +39,7 @@ class StoreOrderRequest extends FormRequest
 
             // Pickup — inline address (required)
             'pickup' => ['required', 'array'],
-            'pickup.address' => ['required', 'string', 'max:255'],
+            'pickup.address' => ['required', 'string', 'max:255', 'not_regex:/^Instance of /'],
             'pickup.lat' => ['required', 'numeric', 'between:-90,90'],
             'pickup.lng' => ['required', 'numeric', 'between:-180,180'],
             'pickup.contact_name' => ['nullable', 'string', 'max:255'],
@@ -46,7 +47,7 @@ class StoreOrderRequest extends FormRequest
 
             // Dropoff — inline address (required)
             'dropoff' => ['required', 'array'],
-            'dropoff.address' => ['required', 'string', 'max:255'],
+            'dropoff.address' => ['required', 'string', 'max:255', 'not_regex:/^Instance of /'],
             'dropoff.lat' => ['required', 'numeric', 'between:-90,90'],
             'dropoff.lng' => ['required', 'numeric', 'between:-180,180'],
             'dropoff.contact_name' => ['nullable', 'string', 'max:255'],
@@ -96,6 +97,11 @@ class StoreOrderRequest extends FormRequest
                 ->pluck('partner_id')->unique();
             if ($sources->count() > 1 || $partners->count() > 1) {
                 $validator->errors()->add('items', 'Place manual purchases and purchases from different stores in separate orders. Each order supports one pickup.');
+            }
+            // Store items must come from the store whose branch is the pickup.
+            if ($this->filled('partner_id') && $partners->isNotEmpty()
+                && (int) $partners->first() !== (int) $this->input('partner_id')) {
+                $validator->errors()->add('items', 'These items belong to a different store. Refresh the cart and try again.');
             }
         });
     }

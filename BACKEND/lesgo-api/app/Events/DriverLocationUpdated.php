@@ -37,9 +37,6 @@ class DriverLocationUpdated implements ShouldBroadcast
             }
         }
 
-        // Driver discovery is authenticated to avoid exposing live locations publicly.
-        $channels[] = new PrivateChannel('drivers.nearby');
-
         return $channels;
     }
 

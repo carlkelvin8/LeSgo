@@ -1,6 +1,6 @@
-import 'package:file_picker/file_picker.dart';
+import 'package:lezgo_rider/core/utils/api_error_mapper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:camera/camera.dart';
 
 import '../../../../../domain/entities/auth/merchant/merchant_documents.dart';
 import '../../../../../domain/entities/auth/merchant/merchant_registration_info.dart';
@@ -162,135 +162,119 @@ class MerchantRegisterInfoNotifier
     state = state.copyWith(info: state.info.copyWith(confirmPassword: value));
   }
 
-  Future<void> uploadSelfie() async {
+  Future<void> uploadSelfie(Future<XFile?> Function() capture) async {
     state = state.copyWith(isSelfieLoading: true, clearError: true);
     try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
-        source: ImageSource.camera,
-        preferredCameraDevice: CameraDevice.front,
-        imageQuality: 85,
-        maxWidth: 1200,
-      );
+      final image = await capture();
       if (image != null) {
         state = state.copyWith(
           documents: state.documents.copyWith(selfiePath: image.path),
         );
       }
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to capture selfie: $e');
+      state = state.copyWith(errorMessage: 'Failed to capture selfie: ${ApiErrorMapper.message(e)}');
     } finally {
       state = state.copyWith(isSelfieLoading: false);
     }
   }
 
-  Future<void> uploadValidId() async {
+  Future<void> uploadValidId(Future<XFile?> Function() capture) async {
     state = state.copyWith(isValidIdLoading: true, clearError: true);
     try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 85,
-      );
+      final image = await capture();
       if (image != null) {
         state = state.copyWith(
           documents: state.documents.copyWith(validIdPath: image.path),
         );
       }
     } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to upload valid ID: $e');
+      state = state.copyWith(errorMessage: 'Failed to upload valid ID: ${ApiErrorMapper.message(e)}');
     } finally {
       state = state.copyWith(isValidIdLoading: false);
     }
   }
 
-  Future<void> uploadDigitalSignature() async {
+  Future<void> uploadDigitalSignature(Future<XFile?> Function() capture) async {
     state = state.copyWith(isSignatureLoading: true, clearError: true);
     try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      final photo = await capture();
+      if (!mounted || photo == null) return;
+
+      state = state.copyWith(
+        documents: state.documents.copyWith(digitalSignaturePath: photo.path),
       );
-      if (result != null && result.files.single.path != null) {
+    } catch (e) {
+      if (mounted) {
         state = state.copyWith(
-          documents: state.documents.copyWith(
-            digitalSignaturePath: result.files.single.path,
-          ),
+          errorMessage:
+              'Failed to capture signature: ${ApiErrorMapper.message(e)}',
         );
       }
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: 'Failed to upload digital signature: $e',
-      );
     } finally {
-      state = state.copyWith(isSignatureLoading: false);
+      if (mounted) state = state.copyWith(isSignatureLoading: false);
     }
   }
 
-  Future<void> uploadBarangayPermit() async {
+  Future<void> uploadBarangayPermit(Future<XFile?> Function() capture) async {
     state = state.copyWith(isBarangayPermitLoading: true, clearError: true);
     try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'png'],
+      final photo = await capture();
+      if (!mounted || photo == null) return;
+
+      state = state.copyWith(
+        documents: state.documents.copyWith(barangayPermitPath: photo.path),
       );
-      if (result != null && result.files.single.path != null) {
+    } catch (e) {
+      if (mounted) {
         state = state.copyWith(
-          documents: state.documents.copyWith(
-            barangayPermitPath: result.files.single.path,
-          ),
+          errorMessage:
+              'Failed to capture barangay permit: ${ApiErrorMapper.message(e)}',
         );
       }
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: 'Failed to upload barangay permit: $e',
-      );
     } finally {
-      state = state.copyWith(isBarangayPermitLoading: false);
+      if (mounted) state = state.copyWith(isBarangayPermitLoading: false);
     }
   }
 
-  Future<void> uploadMayorsPermit() async {
+  Future<void> uploadMayorsPermit(Future<XFile?> Function() capture) async {
     state = state.copyWith(isMayorsPermitLoading: true, clearError: true);
     try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'png'],
+      final photo = await capture();
+      if (!mounted || photo == null) return;
+
+      state = state.copyWith(
+        documents: state.documents.copyWith(mayorsPermitPath: photo.path),
       );
-      if (result != null && result.files.single.path != null) {
+    } catch (e) {
+      if (mounted) {
         state = state.copyWith(
-          documents: state.documents.copyWith(
-            mayorsPermitPath: result.files.single.path,
-          ),
+          errorMessage:
+              'Failed to capture mayor\'s permit: ${ApiErrorMapper.message(e)}',
         );
       }
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: 'Failed to upload mayor\'s permit: $e',
-      );
     } finally {
-      state = state.copyWith(isMayorsPermitLoading: false);
+      if (mounted) state = state.copyWith(isMayorsPermitLoading: false);
     }
   }
 
-  Future<void> uploadDtiPermit() async {
+  Future<void> uploadDtiPermit(Future<XFile?> Function() capture) async {
     state = state.copyWith(isDtiPermitLoading: true, clearError: true);
     try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'png'],
+      final photo = await capture();
+      if (!mounted || photo == null) return;
+
+      state = state.copyWith(
+        documents: state.documents.copyWith(dtiPermitPath: photo.path),
       );
-      if (result != null && result.files.single.path != null) {
+    } catch (e) {
+      if (mounted) {
         state = state.copyWith(
-          documents: state.documents.copyWith(
-            dtiPermitPath: result.files.single.path,
-          ),
+          errorMessage:
+              'Failed to capture DTI permit: ${ApiErrorMapper.message(e)}',
         );
       }
-    } catch (e) {
-      state = state.copyWith(errorMessage: 'Failed to upload DTI permit: $e');
     } finally {
-      state = state.copyWith(isDtiPermitLoading: false);
+      if (mounted) state = state.copyWith(isDtiPermitLoading: false);
     }
   }
 
@@ -323,7 +307,7 @@ class MerchantRegisterInfoNotifier
 
     if (!state.documents.isComplete) {
       state = state.copyWith(
-        errorMessage: 'Please upload all required documents.',
+        errorMessage: 'Please photograph all required documents.',
       );
       return;
     }

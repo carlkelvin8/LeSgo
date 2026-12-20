@@ -14,6 +14,7 @@ use App\Services\PaymentGatewayManager;
 use App\Services\PaymentGatewayService;
 use App\Services\PayMongoService;
 use App\Services\WalletService;
+use App\Services\WalletTopUpReconciler;
 use App\Services\WalletValidationService;
 use App\Services\WalletWithdrawalService;
 use Illuminate\Http\JsonResponse;
@@ -34,9 +35,27 @@ class WalletController extends Controller
             abort(401, 'Unauthenticated');
         }
 
-        if ((int) $auth->id !== (int) $userId && ! $auth->isAdmin()) {
+        if ((int) $auth->id !== (int) $userId && ! $auth->isAdmin() && $this->walletOwnerId($auth) !== (int) $userId) {
             abort(403, 'Forbidden');
         }
+    }
+
+    /**
+     * Staff who may handle money see the store's wallet, not a personal one.
+     * Cooks keep their own (empty) wallet, matching the withdrawal rules.
+     */
+    private function walletOwnerId($user): int
+    {
+        $staff = $user->isPartnerStaff() ? $user->partnerStaff : null;
+
+        if (! $staff || ! $staff->is_active || ! $staff->partner) {
+            return (int) $user->id;
+        }
+
+        $canManage = $staff->isAdmin()
+            || (! empty($staff->permissions) ? $staff->hasPermission('manage_wallet') : $staff->isCashier());
+
+        return $canManage ? (int) $staff->partner->user_id : (int) $user->id;
     }
 
     /**
@@ -122,12 +141,36 @@ class WalletController extends Controller
 
     public function myWallet(Request $request): JsonResponse
     {
-        return $this->showByUser($request, (int) $request->user()->id);
+        $ownerId = $this->walletOwnerId($request->user());
+        $this->settlePendingTopUps($ownerId);
+
+        return $this->showByUser($request, $ownerId);
+    }
+
+    /**
+     * Credit top-ups paid at the gateway whose webhook/confirm was missed, so
+     * the balance is right the next time the wallet is opened. At most once a
+     * minute per wallet, and never fails the request.
+     */
+    private function settlePendingTopUps(int $ownerId): void
+    {
+        try {
+            $hasPending = WalletTopUp::where('user_id', $ownerId)
+                ->where('status', 'pending')
+                ->where('created_at', '>=', now()->subDays(30))
+                ->exists();
+
+            if ($hasPending && Cache::add("wallets:topup-reconcile:{$ownerId}", 1, 60)) {
+                app(WalletTopUpReconciler::class)->reconcileForUser($ownerId);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Pending top-up check failed', ['user_id' => $ownerId, 'error' => $e->getMessage()]);
+        }
     }
 
     public function myTransactions(Request $request): JsonResponse
     {
-        return $this->transactionsByUser($request, (int) $request->user()->id);
+        return $this->transactionsByUser($request, $this->walletOwnerId($request->user()));
     }
 
     /**
@@ -234,6 +277,12 @@ class WalletController extends Controller
         ]);
 
         $user = $request->user();
+
+        // A staff top-up would credit the staff member's own wallet, not the store's.
+        if ($user->isPartnerStaff()) {
+            return $this->error('Only the store owner can top up LesPay.', 403);
+        }
+
         $gatewayRef = $validated['gateway_reference'] ?? $validated['xendit_invoice_id'] ?? null;
 
         if (! empty($gatewayRef)) {

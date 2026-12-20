@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import '../../common/merchant_icons.dart';
 import '../../../../core/utils/responsive_utils.dart';
 import '../../../provider/main/merchantside/merchant_nav_provider.dart';
 import '../../../provider/main/merchantside/merchant_orders_provider.dart';
+import '../../../../core/utils/dark_aware_colors.dart';
+import '../../../../core/utils/app_localization.dart';
 
 class MerchantBottomNavBar extends ConsumerWidget {
   const MerchantBottomNavBar({super.key});
@@ -13,11 +15,11 @@ class MerchantBottomNavBar extends ConsumerWidget {
     final currentNav = ref.watch(merchantNavProvider);
     final pendingCount = ref.watch(merchantPendingOrderCountProvider);
     final selectedColor = const Color(0xFF5F2D82);
-    final unselectedColor = Colors.grey.shade400;
+    final unselectedColor = Colors.grey.shade500;
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.surf(Colors.white),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -37,18 +39,9 @@ class MerchantBottomNavBar extends ConsumerWidget {
         children: [
           _buildNavItem(
             context, ref,
-            type: MerchantNavType.book,
-            svgAsset: 'assets/images/navbar/merchant/booking.svg',
-            label: 'Book',
-            isSelected: currentNav == MerchantNavType.book,
-            selectedColor: selectedColor,
-            unselectedColor: unselectedColor,
-          ),
-          _buildNavItem(
-            context, ref,
             type: MerchantNavType.orders,
-            svgAsset: 'assets/images/navbar/merchant/orders.svg',
-            label: 'Orders',
+            icon: MerchantIcons.orders,
+            label: context.tr('Orders'),
             isSelected: currentNav == MerchantNavType.orders,
             selectedColor: selectedColor,
             unselectedColor: unselectedColor,
@@ -56,28 +49,37 @@ class MerchantBottomNavBar extends ConsumerWidget {
           ),
           _buildNavItem(
             context, ref,
-            type: MerchantNavType.profile,
-            svgAsset: 'assets/images/navbar/merchant/profile.svg',
-            label: 'Profile',
-            isSelected: currentNav == MerchantNavType.profile,
-            selectedColor: selectedColor,
-            unselectedColor: unselectedColor,
-          ),
-          _buildNavItem(
-            context, ref,
             type: MerchantNavType.menu,
-            svgAsset: 'assets/images/navbar/merchant/menu.svg',
-            label: 'Menu',
+            icon: MerchantIcons.utensils,
+            label: context.tr('Menu'),
             isSelected: currentNav == MerchantNavType.menu,
             selectedColor: selectedColor,
             unselectedColor: unselectedColor,
           ),
           _buildNavItem(
             context, ref,
+            type: MerchantNavType.book,
+            icon: MerchantIcons.book,
+            label: context.tr('Book'),
+            isSelected: currentNav == MerchantNavType.book,
+            selectedColor: selectedColor,
+            unselectedColor: unselectedColor,
+          ),
+          _buildNavItem(
+            context, ref,
             type: MerchantNavType.lespay,
-            svgAsset: 'assets/images/navbar/merchant/star.svg',
-            label: 'LeSpay',
+            icon: MerchantIcons.wallet,
+            label: context.tr('LeSpay'),
             isSelected: currentNav == MerchantNavType.lespay,
+            selectedColor: selectedColor,
+            unselectedColor: unselectedColor,
+          ),
+          _buildNavItem(
+            context, ref,
+            type: MerchantNavType.profile,
+            icon: MerchantIcons.user,
+            label: context.tr('Profile'),
+            isSelected: currentNav == MerchantNavType.profile,
             selectedColor: selectedColor,
             unselectedColor: unselectedColor,
           ),
@@ -90,7 +92,7 @@ class MerchantBottomNavBar extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required MerchantNavType type,
-    required String svgAsset,
+    required MerchantIconData icon,
     required String label,
     required bool isSelected,
     required Color selectedColor,
@@ -102,11 +104,17 @@ class MerchantBottomNavBar extends ConsumerWidget {
 
     return InkWell(
       onTap: () => ref.read(merchantNavProvider.notifier).state = type,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: ResponsiveUtils.spacing(context, 8),
-          vertical: ResponsiveUtils.spacing(context, 4),
+          horizontal: ResponsiveUtils.spacing(context, 12),
+          vertical: ResponsiveUtils.spacing(context, 6),
+        ),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? selectedColor.withValues(alpha: 0.10)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -114,12 +122,11 @@ class MerchantBottomNavBar extends ConsumerWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                SvgPicture.asset(
-                  svgAsset,
-                  width: iconSize,
-                  height: iconSize,
-                  allowDrawingOutsideViewBox: true,
-                  colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                MerchantIcon(
+                  icon,
+                  size: iconSize,
+                  color: color,
+                  duotone: isSelected,
                 ),
                 if (badgeCount > 0)
                   Positioned(

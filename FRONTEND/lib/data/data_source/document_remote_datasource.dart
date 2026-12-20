@@ -180,7 +180,15 @@ class DocumentVerificationStatusDto {
   final int rejectedCount;
   final int totalCount;
 
+  /// `verified`, `pending`, `rejected`, `expired` or `not_submitted`.
+  final String? identityStatus;
+
+  /// False only when the server says the unverified ID locks cash payment.
+  final bool codAvailable;
+
   DocumentVerificationStatusDto({
+    this.identityStatus,
+    this.codAvailable = true,
     required this.overallStatus,
     required this.verifiedCount,
     required this.pendingCount,
@@ -190,6 +198,8 @@ class DocumentVerificationStatusDto {
 
   factory DocumentVerificationStatusDto.fromJson(Map<String, dynamic> json) {
     return DocumentVerificationStatusDto(
+      identityStatus: json['identity_status']?.toString(),
+      codAvailable: json['cod_available'] != false,
       overallStatus: json['overall_status']?.toString() ?? 'not_started',
       verifiedCount:
           ((json['verified_count'] ?? json['verified_documents']) as num?)

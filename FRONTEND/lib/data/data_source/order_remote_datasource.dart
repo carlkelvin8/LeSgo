@@ -62,30 +62,31 @@ class OrderRemoteDataSource {
     required double pickupLng,
     required double dropoffLat,
     required double dropoffLng,
+    double? estimatedWeightKg,
     String? vehicleType,
+    double? orderValue,
   }) async {
     final dio = _dioClient.dio;
-    try {
-      final response = await dio.post(
-        ApiConstants.orderEstimate,
-        data: {
-          'service_id': serviceId,
-          'estimated_distance_m': estimatedDistanceM,
-          'pickup': {'lat': pickupLat, 'lng': pickupLng},
-          'dropoff': {'lat': dropoffLat, 'lng': dropoffLng},
-          if (vehicleType != null) 'vehicle_type': vehicleType,
-        },
-      );
-      final data = response.data['data'];
-      if (data != null) {
-        final fare = data['estimated_fare'];
-        if (fare is num) return fare.toDouble();
-        if (fare is String) return double.tryParse(fare);
-      }
-      return null;
-    } catch (e) {
-      throw Exception('Failed to get fare estimate: $e');
+    // Errors propagate untouched so ApiErrorMapper can read the DioException.
+    final response = await dio.post(
+      ApiConstants.orderEstimate,
+      data: {
+        'service_id': serviceId,
+        'estimated_distance_m': estimatedDistanceM,
+        'pickup': {'lat': pickupLat, 'lng': pickupLng},
+        'dropoff': {'lat': dropoffLat, 'lng': dropoffLng},
+        if (estimatedWeightKg != null) 'estimated_weight_kg': estimatedWeightKg,
+        if (vehicleType != null) 'vehicle_type': vehicleType,
+        if (orderValue != null) 'order_value': orderValue,
+      },
+    );
+    final data = response.data['data'];
+    if (data != null) {
+      final fare = data['estimated_fare'];
+      if (fare is num) return fare.toDouble();
+      if (fare is String) return double.tryParse(fare);
     }
+    return null;
   }
 
   /// Get full fare breakdown including base fare, distance fee, service fee, etc.
@@ -101,39 +102,36 @@ class OrderRemoteDataSource {
     String? vehicleType,
   }) async {
     final dio = _dioClient.dio;
-    try {
-      final body = <String, dynamic>{
-        'service_id': serviceId,
-        'estimated_distance_m': estimatedDistanceM,
-        'pickup': {'lat': pickupLat, 'lng': pickupLng},
-        'dropoff': {'lat': dropoffLat, 'lng': dropoffLng},
-      };
-      if (orderValue != null) body['order_value'] = orderValue;
-      if (estimatedWeightKg != null) {
-        body['estimated_weight_kg'] = estimatedWeightKg;
-      }
-      if (vehicleType != null) body['vehicle_type'] = vehicleType;
-
-      final response = await dio.post(ApiConstants.orderEstimate, data: body);
-      final data = response.data['data'];
-      if (data == null) return null;
-
-      final fb = data['fare_breakdown'];
-      return FareBreakdownResult(
-        estimatedFare: _toDouble(data['estimated_fare']),
-        distanceKm: _toDouble(data['distance_km']),
-        estimatedDurationMinutes: _toDouble(data['estimated_duration_minutes']),
-        baseFare: fb != null ? _toDouble(fb['base_fare']) : 0,
-        distanceFare: fb != null ? _toDouble(fb['distance_fare']) : 0,
-        serviceFee: fb != null ? _toDouble(fb['service_fee']) : 0,
-        weightSurcharge: fb != null ? _toDouble(fb['weight_surcharge']) : 0,
-        total: fb != null
-            ? _toDouble(fb['total'])
-            : _toDouble(data['estimated_fare']),
-      );
-    } catch (e) {
-      return null;
+    // Errors propagate untouched so callers can tell the customer the reason.
+    final body = <String, dynamic>{
+      'service_id': serviceId,
+      'estimated_distance_m': estimatedDistanceM,
+      'pickup': {'lat': pickupLat, 'lng': pickupLng},
+      'dropoff': {'lat': dropoffLat, 'lng': dropoffLng},
+    };
+    if (orderValue != null) body['order_value'] = orderValue;
+    if (estimatedWeightKg != null) {
+      body['estimated_weight_kg'] = estimatedWeightKg;
     }
+    if (vehicleType != null) body['vehicle_type'] = vehicleType;
+
+    final response = await dio.post(ApiConstants.orderEstimate, data: body);
+    final data = response.data['data'];
+    if (data == null) return null;
+
+    final fb = data['fare_breakdown'];
+    return FareBreakdownResult(
+      estimatedFare: _toDouble(data['estimated_fare']),
+      distanceKm: _toDouble(data['distance_km']),
+      estimatedDurationMinutes: _toDouble(data['estimated_duration_minutes']),
+      baseFare: fb != null ? _toDouble(fb['base_fare']) : 0,
+      distanceFare: fb != null ? _toDouble(fb['distance_fare']) : 0,
+      serviceFee: fb != null ? _toDouble(fb['service_fee']) : 0,
+      weightSurcharge: fb != null ? _toDouble(fb['weight_surcharge']) : 0,
+      total: fb != null
+          ? _toDouble(fb['total'])
+          : _toDouble(data['estimated_fare']),
+    );
   }
 
   static double _toDouble(dynamic v) {
@@ -420,6 +418,9 @@ class OrderRemoteDataSource {
     try {
       final response = await dio.post(ApiConstants.orderReorder(orderId));
       return OrderResponseDto.fromJson(response.data);
+    } on DioException {
+      // Keep the DioException so ApiErrorMapper can show the server's message.
+      rethrow;
     } catch (e) {
       throw Exception('Failed to reorder: $e');
     }

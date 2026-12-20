@@ -160,7 +160,10 @@ class DriverProfileController extends Controller
 
         // Find the driver's active order to push location to the customer too
         $activeOrder = $driverProfile->orders()
-            ->whereIn('status', ['accepted', 'picked_up', 'in_transit'])
+            // Every phase in which the customer can follow the rider. ("in_transit" is not a real
+            // status; missing ready_for_pickup / driver_arrived_at_pickup / in_progress stopped live
+            // tracking for most of a delivery.)
+            ->whereIn('status', ['accepted', 'ready_for_pickup', 'driver_arrived_at_pickup', 'picked_up', 'in_progress'])
             ->latest()
             ->first();
 
@@ -215,7 +218,35 @@ class DriverProfileController extends Controller
 
         $validated = $request->validate($rules);
 
-        $driverProfile->update($validated);
+        if (array_key_exists('is_available', $validated) && $validated['is_available'] && ! $isAdmin) {
+            // "Today" is the rider's Philippine calendar day, not the UTC day
+            // (which would roll over at 08:00 PHT). captured_at is stored in
+            // the app timezone, so convert the PHT day bounds back to it.
+            $phtToday = now('Asia/Manila');
+            $appTz = config('app.timezone');
+
+            $hasAttendanceToday = \App\Models\DriverDutyAttendance::query()
+                ->where('driver_profile_id', $driverProfile->id)
+                ->where('on_duty', true)
+                ->whereBetween('captured_at', [
+                    $phtToday->copy()->startOfDay()->setTimezone($appTz),
+                    $phtToday->copy()->endOfDay()->setTimezone($appTz),
+                ])
+                ->exists();
+
+            if (! $hasAttendanceToday) {
+                return $this->error('Submit an attendance photo before going on duty.', 422);
+            }
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($driverProfile, $validated) {
+            $locked = DriverProfile::whereKey($driverProfile->id)->lockForUpdate()->firstOrFail();
+            if (array_key_exists('is_available', $validated) && $validated['is_available'] !== null) {
+                app(\App\Services\DriverDutyTimeService::class)
+                    ->recordAvailability($locked, (bool) $validated['is_available']);
+            }
+            $locked->update($validated);
+        });
 
         return $this->success($driverProfile->fresh(), 'Driver profile updated successfully');
     }
@@ -274,6 +305,9 @@ class DriverProfileController extends Controller
                 'email'             => $data['email'],
                 'phone_number'      => $data['phone_number'],
                 'phone_verified_at' => now(),
+                // The required registration selfie also serves as the rider's DP.
+                'profile_picture'   => $documentPaths['selfie_path'] ?? null,
+                'profile_photo_url' => $documentPaths['selfie_path'] ?? null,
                 'role'              => 'driver',
                 'password'          => Hash::make($data['password']),
             ]);

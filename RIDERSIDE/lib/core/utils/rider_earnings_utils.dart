@@ -66,6 +66,9 @@ class RiderEarningsUtils {
     double? commissionRate,
   }) {
     final riderOrder = RiderOrder.fromJson(order);
+    // The share the server recorded for the order is what the rider earned.
+    final recorded = riderOrder.driverShare;
+    if (recorded != null && recorded > 0) return recorded;
     if (commissionRate != null && commissionRate > 0) {
       return riderOrder.displayShippingFee * commissionRate;
     }

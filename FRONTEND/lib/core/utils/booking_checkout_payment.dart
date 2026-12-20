@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../di/injection.dart';
+import 'cod_eligibility.dart';
 import '../../core/utils/api_error_mapper.dart';
 import '../../core/utils/snackbar_utils.dart';
 import '../../data/data_source/order_remote_datasource.dart';
 import '../../data/data_source/dto/gateway/invoice_dto.dart';
+import '../../presentation/provider/main/documents/cod_eligibility_provider.dart';
 import '../../presentation/provider/main/lespay/lespay_provider.dart';
 import '../../presentation/provider/main/payment_gateway/payment_gateway_provider.dart';
 import '../../presentation/screens/main/booking/order_digital_payment_screen.dart';
+import '../../presentation/widgets/payment/cod_advisory.dart';
 import 'lespay_order_payment.dart';
 
 /// Card / gateway checkout — paid via payment gateway before continuing.
@@ -17,6 +20,24 @@ bool isDigitalPaymentMethod(String method) =>
     digitalPaymentMethods.contains(method.toLowerCase());
 
 bool isWalletPaymentMethod(String method) => method.toLowerCase() == 'wallet';
+
+/// Stops a cash booking while the customer's ID is unverified, and explains why.
+/// The server enforces the same rule.
+Future<bool> ensurePaymentMethodAllowed(
+  dynamic ref, {
+  required String paymentMethod,
+  required BuildContext context,
+}) async {
+  if (paymentMethod.toLowerCase() != 'cash') return true;
+
+  final CodEligibility eligibility = await ref
+      .read(codEligibilityProvider.notifier)
+      .refresh();
+  if (!eligibility.isLocked) return true;
+
+  if (context.mounted) await showCodAdvisory(context, ref, eligibility);
+  return false;
+}
 
 /// Validates LesPay balance before placing a wallet order.
 Future<bool> validateWalletBalanceForOrder(
@@ -34,7 +55,7 @@ Future<bool> validateWalletBalanceForOrder(
   if (context != null && context.mounted) {
     SnackBarUtils.showError(
       context,
-      'Insufficient LesPay balance. Top up or choose Cash on Delivery.',
+      'Insufficient LesPay balance. Top up or choose another payment method.',
     );
   }
   return false;
@@ -87,7 +108,7 @@ Future<bool> completeBookingPayment({
     if (context.mounted) {
       SnackBarUtils.showError(
         context,
-        'Could not start digital payment. Try Cash or LesPay wallet.',
+        'Could not start digital payment. Try again or use your LesPay wallet.',
       );
     }
     await _markPaymentFailed(orderId);
@@ -100,7 +121,7 @@ Future<bool> completeBookingPayment({
     if (context.mounted) {
       SnackBarUtils.showError(
         context,
-        'Could not start digital payment. Try Cash or LesPay wallet.',
+        'Could not start digital payment. Try again or use your LesPay wallet.',
       );
     }
     await _markPaymentFailed(orderId);
@@ -131,7 +152,12 @@ Future<bool> completeBookingPayment({
     return true;
   }
 
-  await _markPaymentFailed(orderId);
+  // `null` means the payment screen could not verify the invoice (back press
+  // with no network). Do not cancel an order that may have been paid; the
+  // backend stale-payment sweep resolves it.
+  if (paid == false) {
+    await _markPaymentFailed(orderId);
+  }
   return false;
 }
 

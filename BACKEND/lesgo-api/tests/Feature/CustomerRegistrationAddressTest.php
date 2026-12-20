@@ -109,6 +109,42 @@ class CustomerRegistrationAddressTest extends TestCase
         }
     }
 
+    public function test_customer_registration_requires_verified_phone_proof(): void
+    {
+        $this->post('/api/v1/auth/register', $this->payload([
+            'phone_verification_token' => null,
+        ]), ['Accept' => 'application/json'])->assertUnprocessable()
+            ->assertJsonValidationErrors('phone_verification_token');
+        $this->assertDatabaseMissing('users', ['email' => 'maria@example.com']);
+    }
+
+    public function test_existing_customer_can_only_link_a_phone_with_matching_otp_proof(): void
+    {
+        $customer = User::factory()->create(['role' => 'customer', 'phone_number' => null]);
+        $this->actingAs($customer, 'sanctum');
+        $phone = '+639171234570';
+
+        foreach (['/api/v1/auth/me' => 'PUT', "/api/v1/users/{$customer->id}" => 'PATCH'] as $path => $method) {
+            $this->json($method, $path, ['phone_number' => $phone])
+                ->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+        }
+        $this->assertNull($customer->fresh()->phone_number);
+
+        $this->putJson('/api/v1/auth/me', [
+            'phone_number' => $phone,
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue('+639171234599'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+
+        $this->putJson('/api/v1/auth/me', [
+            'phone_number' => '09171234570',
+            'phone_verification_token' => \App\Services\RegistrationPhoneProof::issue($phone),
+        ])->assertOk()->assertJsonPath('user.phone_number', $phone);
+
+        $this->assertNotNull($customer->fresh()->phone_verified_at);
+        $this->putJson('/api/v1/auth/me', ['phone_number' => null])
+            ->assertUnprocessable()->assertJsonValidationErrors('phone_verification_token');
+    }
+
     public function test_customer_phone_proof_marks_account_verified_and_cannot_be_reused(): void
     {
         $referrer = User::factory()->create(['referral_code' => 'FRIEND12']);

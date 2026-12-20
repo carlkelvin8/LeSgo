@@ -39,12 +39,23 @@ class ActiveOrdersState {
 class ActiveOrdersNotifier extends StateNotifier<ActiveOrdersState> {
   ActiveOrdersNotifier() : super(const ActiveOrdersState());
 
+  int _revision = 0;
+
   Future<void> loadActiveOrders() async {
     state = state.copyWith(isLoading: true, clearError: true);
+    await _fetch();
+  }
 
+  /// A live change: refetch without a loading indicator.
+  Future<void> sync() => _fetch();
+
+  Future<void> _fetch() async {
+    final revision = ++_revision;
     try {
       final dataSource = getIt<OrderRemoteDataSource>();
       final response = await dataSource.getOrders(perPage: 30);
+      // A newer request is on its way; this answer may already be outdated.
+      if (!mounted || revision != _revision) return;
 
       if (!response.success) {
         state = state.copyWith(
@@ -70,6 +81,7 @@ class ActiveOrdersNotifier extends StateNotifier<ActiveOrdersState> {
         clearError: true,
       );
     } catch (e) {
+      if (!mounted || revision != _revision) return;
       state = state.copyWith(
         isLoading: false,
         error: ApiErrorMapper.message(

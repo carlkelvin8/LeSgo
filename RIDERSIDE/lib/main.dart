@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'core/utils/app_localization.dart';
+import 'core/utils/map_pins.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/google_maps_platform_config.dart';
@@ -16,25 +19,35 @@ import 'core/services/secure_storage_service.dart';
 import 'presentation/widgets/common/force_update_dialog.dart';
 import 'presentation/widgets/common/offline_banner.dart';
 import 'presentation/provider/theme_provider.dart';
+import 'presentation/widgets/global/order_sync_scope.dart';
 
-void main() async {
+bool _bootstrapCompleted = false;
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await configureGoogleMapsForPlatform();
-  await RememberMeService.init();
-  await MobileConfigService.instance.load();
+  unawaited(MapPins.preload());
+  if (!_bootstrapCompleted) {
+    await configureGoogleMapsForPlatform();
+    await RememberMeService.init();
+    await MobileConfigService.instance.load();
 
-  final existingToken = await SecureStorageService.getToken();
-  AppLogger.auth(
-    'Startup session: ${existingToken != null ? "token present" : "no token"}',
-  );
+    final existingToken = await SecureStorageService.getToken();
+    AppLogger.auth(
+      'Startup session: ${existingToken != null ? "token present" : "no token"}',
+    );
 
-  await configureDependencies();
-  await AppCrashReporter.initialize();
-  await FcmService.instance.initialize();
-  ApiService.trackAnalyticsEvent(
-    'app_opened',
-    properties: {'app': 'rider', 'timestamp': DateTime.now().toIso8601String()},
-  );
+    await configureDependencies();
+    await AppCrashReporter.initialize();
+    await FcmService.instance.initialize();
+    ApiService.trackAnalyticsEvent(
+      'app_opened',
+      properties: {
+        'app': 'rider',
+        'timestamp': DateTime.now().toIso8601String(),
+      },
+    );
+    _bootstrapCompleted = true;
+  }
 
   runApp(const ProviderScope(child: LesgoApp()));
 }
@@ -64,6 +77,7 @@ class _LesgoAppState extends State<LesgoApp> {
     return Consumer(
       builder: (context, ref, _) {
         final themeMode = ref.watch(themeModeProvider);
+        final lang = ref.watch(appLanguageProvider);
         return MaterialApp(
           navigatorKey: NotificationNavigationService.navigatorKey,
           title: 'LeSgo Affiliates',
@@ -74,16 +88,29 @@ class _LesgoAppState extends State<LesgoApp> {
           initialRoute: AuthRoutes.startup,
           onGenerateRoute: AppRouter.onGenerateRoute,
           builder: (context, child) {
-            return Stack(
-              children: [
-                if (child != null) child,
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: OfflineBanner(),
+            return OrderSyncScope(
+              child: AppLangScope(
+                lang: lang,
+                // Tapping outside a text field closes the keyboard (app-wide).
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    final focus = FocusManager.instance.primaryFocus;
+                    if (focus != null && focus.hasFocus) focus.unfocus();
+                  },
+                  child: Stack(
+                    children: [
+                      if (child != null) child,
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: OfflineBanner(),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             );
           },
         );
@@ -101,19 +128,20 @@ class _LesgoAppState extends State<LesgoApp> {
 
   ThemeData _darkTheme() {
     const violet = Color(0xFF5F2D82);
-    const violetDark = Color(0xFF3D1F57);
 
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: 'TT Fors',
-      scaffoldBackgroundColor: violetDark,
+      // Near-black surfaces (same tokens the dark screens use) so pages that
+      // rely on the theme match the ones with explicit dark colours.
+      scaffoldBackgroundColor: const Color(0xFF110E1A),
       colorScheme: const ColorScheme.dark(
         primary: violet,
         onPrimary: Colors.white,
         secondary: Color(0xFFB388FF),
         onSecondary: Colors.white,
-        surface: violet,
+        surface: Color(0xFF1E1730),
         onSurface: Colors.white,
         onSurfaceVariant: Colors.white70,
         outline: Colors.white24,
@@ -129,8 +157,12 @@ class _LesgoAppState extends State<LesgoApp> {
           fontSize: 18,
         ),
       ),
+      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF1E1730)),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFF1E1730),
+      ),
       cardTheme: CardThemeData(
-        color: violet,
+        color: const Color(0xFF1E1730),
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),

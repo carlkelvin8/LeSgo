@@ -75,23 +75,49 @@ class RateLimitServiceProvider extends ServiceProvider
         // =====================================================================
         RateLimiter::for('otp', function (Request $request) use ($isLocal) {
             $limit = $isLocal ? 30 : 3;
-            $key = $request->input('phone_number') ?: $request->input('phone') ?: $request->ip();
+            // Key on the *canonical* number so "0917…", "+63917…" and "917…"
+            // share one budget instead of three.
+            $phone = \App\Support\PhoneNumber::canonical(
+                (string) ($request->input('phone_number') ?: $request->input('phone'))
+            );
+            $action = basename($request->path());
+            $onTooMany = function (Request $request, array $headers) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Too many OTP requests. Please wait before trying again.',
+                    'retry_after' => $headers['Retry-After'] ?? 60,
+                ], 429, $headers);
+            };
 
-            return Limit::perMinute($limit)
-                ->by($key)
-                ->response(function (Request $request, array $headers) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Too many OTP requests. Please wait before trying again.',
-                        'retry_after' => $headers['Retry-After'] ?? 60,
-                    ], 429, $headers);
-                });
+            $limits = [
+                // Per-IP ceiling stops one client rotating through many numbers.
+                Limit::perMinute($limit * 5)->by('otp-ip:'.$request->ip())->response($onTooMany),
+            ];
+
+            if ($phone !== '') {
+                // send: per number (stops SMS-bombing a victim). verify/cancel: per number AND IP, so
+                // a stranger's attempts can never 429 the owner's own verification (review M1).
+                $scope = $action === 'send' ? $phone : $phone.':'.hash('sha256', (string) $request->ip());
+                array_unshift(
+                    $limits,
+                    Limit::perMinute($limit)->by('otp-phone:'.$action.':'.$scope)->response($onTooMany)
+                );
+            }
+
+            return $limits;
         });
 
         RateLimiter::for('password-reset', function (Request $request) use ($isLocal) {
             $limit = $isLocal ? 30 : 5;
             $email = strtolower(trim((string) $request->input('email')));
-            $key = hash('sha256', $email.'|'.$request->ip());
+            // Send and resend share a budget; verify and reset each get their
+            // own so resending a code can't lock the user out of finishing.
+            $action = match (true) {
+                $request->is('*/forgot-password/verify-otp') => 'verify',
+                $request->is('*/forgot-password/reset') => 'reset',
+                default => 'send',
+            };
+            $key = hash('sha256', $action.'|'.$email.'|'.$request->ip());
 
             return Limit::perMinute($limit)
                 ->by($key)
@@ -248,6 +274,17 @@ class RateLimitServiceProvider extends ServiceProvider
         // PUBLIC CONFIG (health, config, version check)
         // Normal: 30/min per IP — prevents scraping
         // =====================================================================
+        // Assistant relay: calls cost real money, so cap per user (not per IP).
+        RateLimiter::for('assistant', function (Request $request) use ($isLocal) {
+            $who = 'assistant:'.($request->user()?->id ?: $request->ip());
+
+            // Per-minute burst cap plus a daily budget: each call costs real money (review L1).
+            return [
+                Limit::perMinute($isLocal ? 120 : 20)->by($who),
+                Limit::perDay($isLocal ? 5000 : (int) config('services.gemini.daily_requests_per_user', 300))->by($who.':day'),
+            ];
+        });
+
         RateLimiter::for('public-config', function (Request $request) use ($isLocal) {
             $limit = $isLocal ? 300 : 30;
 

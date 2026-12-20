@@ -7,6 +7,7 @@ class AddressDto {
   final int id;
   @JsonKey(name: 'user_id')
   final int userId;
+  @JsonKey(defaultValue: 'Address')
   final String label;
   @JsonKey(name: 'contact_name')
   final String? contactName;
@@ -16,10 +17,11 @@ class AddressDto {
   final String addressLine1;
   @JsonKey(name: 'address_line2')
   final String? addressLine2;
+  @JsonKey(defaultValue: '')
   final String country;
   final double latitude;
   final double longitude;
-  @JsonKey(name: 'is_default')
+  @JsonKey(name: 'is_default', defaultValue: false)
   final bool isDefault;
   @JsonKey(name: 'created_at')
   final String createdAt;

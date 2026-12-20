@@ -12,6 +12,15 @@ abstract class TestCase extends BaseTestCase
 {
     use RefreshDatabase;
 
+    /** Boot the app, then refuse to continue if the DB is not a local/CI test database. */
+    public function createApplication()
+    {
+        $app = parent::createApplication();
+        TestDatabaseGuard::assertSafe($app);
+
+        return $app;
+    }
+
     // ── Auth helpers ──────────────────────────────────────────────────────────
 
     protected function actingAsRole(string $role): User
@@ -46,6 +55,11 @@ abstract class TestCase extends BaseTestCase
             'filesystems.disks.s3.url' => 'https://media.example.test',
         ]);
         Storage::fake('s3');
+
+        $phone = $data['phone'] ?? $data['phone_number'] ?? null;
+        if (is_string($phone) && !array_key_exists('phone_verification_token', $data)) {
+            $data['phone_verification_token'] = \App\Services\RegistrationPhoneProof::issue($phone);
+        }
 
         return array_merge($data, [
             'id_type' => 'philippine_national_id',
