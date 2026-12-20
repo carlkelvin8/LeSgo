@@ -168,12 +168,10 @@ class LesrideMainContent extends ConsumerWidget {
             ],
           ),
         if (lesrideState.isFullscreen)
-          Positioned(
-            top: ResponsiveUtils.spacing(context, 16),
-            left: 0,
-            right: 0,
-            child: MapSearchBar(
+          Positioned.fill(
+            child: MapLocationPicker(
               isSelectingDestination: lesrideState.selectingDestination,
+              isPinLoading: locationState.isLoading,
               onPlaceSelected:
                   (latLng, formattedAddress, addressComponents) async {
                     final locationNotifier = ref.read(
@@ -193,18 +191,8 @@ class LesrideMainContent extends ConsumerWidget {
                       );
                     }
                   },
-              onAnimateToLocation: (latLng) =>
-                  notifier.animateOverlayToLocation(latLng),
-            ),
-          ),
-        if (lesrideState.isFullscreen)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 32,
-            child: PrimaryButton(
-              text: 'Confirm location',
-              onPressed: () async {
+              onAnimateToLocation: notifier.animateOverlayToLocation,
+              onConfirm: () async {
                 // Pinned spots are often only city-level, so ask the customer
                 // to confirm and complete the exact address first.
                 final destination = lesrideState.selectingDestination;

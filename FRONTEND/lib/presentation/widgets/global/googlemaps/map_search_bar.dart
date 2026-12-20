@@ -29,6 +29,10 @@ class MapSearchBar extends ConsumerStatefulWidget {
   final bool requirePreviewConfirmation;
   final bool showSavedAddresses;
 
+  /// True from the moment a place is chosen until it is handed to
+  /// [onPlaceSelected] (or fails), so the map can hold off confirming.
+  final ValueChanged<bool>? onResolvingChanged;
+
   const MapSearchBar({
     super.key,
     required this.isSelectingDestination,
@@ -36,6 +40,7 @@ class MapSearchBar extends ConsumerStatefulWidget {
     this.onAnimateToLocation,
     this.requirePreviewConfirmation = true,
     this.showSavedAddresses = true,
+    this.onResolvingChanged,
   });
 
   @override
@@ -70,7 +75,23 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
   String _lastQuery = '';
   _PendingPlacePreview? _pendingPreview;
 
+  /// The latest chosen place. An older one still loading is dropped when the
+  /// customer chooses again, edits the search or closes the map.
+  int _selectionSeq = 0;
+
   static const _minQueryLength = 2;
+
+  int _beginSelection() {
+    widget.onResolvingChanged?.call(true);
+    return ++_selectionSeq;
+  }
+
+  bool _isCurrent(int selection) => mounted && selection == _selectionSeq;
+
+  void _endSelection() {
+    _selectionSeq++;
+    widget.onResolvingChanged?.call(false);
+  }
 
   @override
   void initState() {
@@ -115,6 +136,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
 
   void _onQueryChanged(String query) {
     _debounce?.cancel();
+    _endSelection();
     final trimmed = query.trim();
 
     if (trimmed.length < _minQueryLength) {
@@ -256,6 +278,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
   }
 
   Future<void> _selectPlace(Map<String, dynamic> place) async {
+    final selection = _beginSelection();
     _searchController.text = place['description']?.toString() ?? '';
     setState(() {
       _showResults = false;
@@ -276,6 +299,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
         queryParameters: {'place_id': placeId},
       );
 
+      if (!_isCurrent(selection)) return;
       final data = _unwrapPlacesPayload(response.data);
       final status = data['status']?.toString() ?? '';
       final result = data['result'];
@@ -312,7 +336,8 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
       }
 
       if (widget.requirePreviewConfirmation) {
-        if (!mounted) return;
+        if (!_isCurrent(selection)) return;
+        _endSelection();
         setState(() {
           _isSearching = false;
           _pendingPreview = _PendingPlacePreview(
@@ -327,6 +352,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
       }
 
       await _confirmPlace(
+        selection: selection,
         latLng: latLng,
         formattedAddress: formattedAddress,
         addressComponents: addressComponents,
@@ -334,10 +360,16 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
         description: place['description']?.toString() ?? title,
       );
     } catch (e) {
-      if (!mounted) return;
+      if (!_isCurrent(selection)) return;
+      _endSelection();
+      // The field must not keep naming a place the pin is not on.
+      _searchController.clear();
       setState(() {
+        _searchResults.clear();
+        _showResults = true;
         _isSearching = false;
-        _searchError = 'Failed to load place details. Please try again.';
+        _searchError =
+            'Could not load that place. The pin has not moved. Please search again.';
       });
       debugPrint('MapSearchBar details error: $e');
     }
@@ -349,6 +381,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
     required double lat,
     required double lng,
   }) async {
+    final selection = _beginSelection();
     final latLng = LatLng(lat, lng);
     _searchController.text = addressLine;
     setState(() {
@@ -362,6 +395,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
     }
 
     await _confirmPlace(
+      selection: selection,
       latLng: latLng,
       formattedAddress: addressLine,
       addressComponents: {},
@@ -370,6 +404,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
   }
 
   Future<void> _selectRecent(MapRecentPlace place) async {
+    final selection = _beginSelection();
     _searchController.text = place.description;
     setState(() {
       _showResults = false;
@@ -383,6 +418,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
     }
 
     await _confirmPlace(
+      selection: selection,
       latLng: latLng,
       formattedAddress: place.formattedAddress ?? place.description,
       addressComponents: place.addressComponents,
@@ -392,31 +428,38 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
   }
 
   Future<void> _confirmPlace({
+    required int selection,
     required LatLng latLng,
     required String? formattedAddress,
     required Map<String, String> addressComponents,
     String? placeId,
     required String description,
   }) async {
+    if (!_isCurrent(selection)) return;
     if (getIt.isRegistered<MapRecentSearchService>() &&
         placeId != null &&
         placeId.isNotEmpty) {
-      await getIt<MapRecentSearchService>().addRecent(
-        MapRecentPlace(
-          placeId: placeId,
-          description: description,
-          latitude: latLng.latitude,
-          longitude: latLng.longitude,
-          formattedAddress: formattedAddress,
-          addressComponents: addressComponents,
-        ),
-      );
+      try {
+        await getIt<MapRecentSearchService>().addRecent(
+          MapRecentPlace(
+            placeId: placeId,
+            description: description,
+            latitude: latLng.latitude,
+            longitude: latLng.longitude,
+            formattedAddress: formattedAddress,
+            addressComponents: addressComponents,
+          ),
+        );
+      } catch (e) {
+        // Search history is a convenience; it must not block the selection.
+        debugPrint('MapSearchBar could not save recent search: $e');
+      }
       _loadRecent();
+      if (!_isCurrent(selection)) return;
     }
 
     widget.onPlaceSelected(latLng, formattedAddress, addressComponents);
-
-    if (!mounted) return;
+    _endSelection();
     setState(() {
       _isSearching = false;
       _pendingPreview = null;
@@ -593,6 +636,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
                         ),
                         onPressed: () {
                           _debounce?.cancel();
+                          _endSelection();
                           _searchController.clear();
                           setState(() {
                             _searchResults.clear();
@@ -642,10 +686,13 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
               constraints: BoxConstraints(
                 maxHeight: ResponsiveUtils.screenHeight(context) * 0.4,
               ),
-              child: ListView(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                children: _buildQuickPickList(),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: _buildQuickPickList(),
+                ),
               ),
             ),
           if (_showResults && _searchResults.isNotEmpty)
@@ -659,40 +706,43 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
               constraints: BoxConstraints(
                 maxHeight: ResponsiveUtils.screenHeight(context) * 0.4,
               ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                itemCount: _searchResults.length,
-                separatorBuilder: (context, index) => Divider(
-                  height: 1,
-                  color: AppColors.border(context, Colors.grey[200]!),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemCount: _searchResults.length,
+                  separatorBuilder: (context, index) => Divider(
+                    height: 1,
+                    color: AppColors.border(context, Colors.grey[200]!),
+                  ),
+                  itemBuilder: (context, index) {
+                    final place = _searchResults[index];
+                    return ListTile(
+                      leading: Icon(
+                        Icons.location_on,
+                        color: AppColors.accent(context, const Color(0xFF5F2D82)),
+                      ),
+                      title: Text(
+                        place['main_text']?.toString() ?? '',
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: ResponsiveUtils.fontSize(context, 16),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        place['secondary_text']?.toString() ?? '',
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: ResponsiveUtils.fontSize(context, 14),
+                          color: AppColors.foreground(context, Colors.grey[600]!),
+                        ),
+                      ),
+                      onTap: () => _selectPlace(place),
+                    );
+                  },
                 ),
-                itemBuilder: (context, index) {
-                  final place = _searchResults[index];
-                  return ListTile(
-                    leading: Icon(
-                      Icons.location_on,
-                      color: AppColors.accent(context, const Color(0xFF5F2D82)),
-                    ),
-                    title: Text(
-                      place['main_text']?.toString() ?? '',
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: ResponsiveUtils.fontSize(context, 16),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      place['secondary_text']?.toString() ?? '',
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: ResponsiveUtils.fontSize(context, 14),
-                        color: AppColors.foreground(context, Colors.grey[600]!),
-                      ),
-                    ),
-                    onTap: () => _selectPlace(place),
-                  );
-                },
               ),
             ),
           if (_showResults &&
@@ -731,6 +781,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
                   final preview = _pendingPreview!;
                   setState(() => _isSearching = true);
                   await _confirmPlace(
+                    selection: _beginSelection(),
                     latLng: preview.location,
                     formattedAddress: preview.formattedAddress,
                     addressComponents: preview.addressComponents,

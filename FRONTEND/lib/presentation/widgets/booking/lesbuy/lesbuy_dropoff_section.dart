@@ -117,6 +117,9 @@ class _LesbuyDropoffMapState extends State<LesbuyDropoffMap> {
   int _lookup = 0;
   bool _loadingAddress = false;
 
+  /// A chosen place is still loading, so [_pin] is the previous one.
+  bool _resolvingPlace = false;
+
   @override
   void initState() {
     super.initState();
@@ -228,6 +231,8 @@ class _LesbuyDropoffMapState extends State<LesbuyDropoffMap> {
                       isSelectingDestination: true,
                       requirePreviewConfirmation: false,
                       showSavedAddresses: false,
+                      onResolvingChanged: (resolving) =>
+                          setState(() => _resolvingPlace = resolving),
                       onPlaceSelected: (point, address, components) {
                         if (!mounted) return;
                         _selectPin(
@@ -294,7 +299,8 @@ class _LesbuyDropoffMapState extends State<LesbuyDropoffMap> {
                       ],
                       const SizedBox(height: 12),
                       FilledButton(
-                        onPressed: pin == null || _loadingAddress
+                        onPressed:
+                            pin == null || _loadingAddress || _resolvingPlace
                             ? null
                             : _confirm,
                         child: const Text('Use this drop-off'),

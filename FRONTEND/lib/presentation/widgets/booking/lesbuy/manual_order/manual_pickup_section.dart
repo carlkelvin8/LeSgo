@@ -128,6 +128,9 @@ class _ManualPickupScreenState extends ConsumerState<ManualPickupScreen> {
   GoogleMapController? _map;
   String? _pinError;
 
+  /// A chosen place is still loading, so [_pin] is the previous one.
+  bool _resolvingPlace = false;
+
   @override
   void initState() {
     super.initState();
@@ -277,6 +280,8 @@ class _ManualPickupScreenState extends ConsumerState<ManualPickupScreen> {
                       isSelectingDestination: false,
                       requirePreviewConfirmation: false,
                       showSavedAddresses: false,
+                      onResolvingChanged: (resolving) =>
+                          setState(() => _resolvingPlace = resolving),
                       onPlaceSelected: (point, address, components) {
                         if (!mounted) return;
                         _selectPin(point);
@@ -305,7 +310,7 @@ class _ManualPickupScreenState extends ConsumerState<ManualPickupScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _save,
+                  onPressed: _resolvingPlace ? null : _save,
                   child: const Text('Save pickup point'),
                 ),
               ),

@@ -233,13 +233,12 @@ class LesgoMainContent extends ConsumerWidget {
             ],
           ),
         if (isFullscreen)
-          Positioned(
-            top: ResponsiveUtils.spacing(context, 16),
-            left: 0,
-            right: 0,
-            child: MapSearchBar(
-              requirePreviewConfirmation: true,
+          Positioned.fill(
+            child: MapLocationPicker(
               isSelectingDestination: selectingDestination,
+              isPinLoading: ref.watch(
+                lesgoLocationProvider.select((s) => s.isLoading),
+              ),
               onPlaceSelected:
                   (latLng, formattedAddress, addressComponents) async {
                     final locationNotifier = ref.read(
@@ -259,18 +258,8 @@ class LesgoMainContent extends ConsumerWidget {
                       );
                     }
                   },
-              onAnimateToLocation: (latLng) =>
-                  notifier.animateOverlayToLocation(latLng),
-            ),
-          ),
-        if (isFullscreen)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 32,
-            child: PrimaryButton(
-              text: 'Confirm location',
-              onPressed: () async {
+              onAnimateToLocation: notifier.animateOverlayToLocation,
+              onConfirm: () async {
                 // Pinned spots are often only city-level, so ask the customer
                 // to confirm and complete the exact address first.
                 await notifier.applyPin();
