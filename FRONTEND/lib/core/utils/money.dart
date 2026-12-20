@@ -19,6 +19,9 @@ class Money {
     return '$symbol${fmt.format(amount)}';
   }
 
+  /// Rounds like the API does, so summing prices cannot cross a fee tier.
+  static double toCentavos(double value) => (value * 100).round() / 100;
+
   /// Like [format] but always shows the sign: "+₱60.00" / "-₱60.00".
   static String signed(num amount, {int decimals = 2}) {
     final sign = amount < 0 ? '-' : '+';

@@ -64,6 +64,7 @@ class OrderRemoteDataSource {
     required double dropoffLng,
     double? estimatedWeightKg,
     String? vehicleType,
+    double? orderValue,
   }) async {
     final dio = _dioClient.dio;
     // Errors propagate untouched so ApiErrorMapper can read the DioException.
@@ -76,6 +77,7 @@ class OrderRemoteDataSource {
         'dropoff': {'lat': dropoffLat, 'lng': dropoffLng},
         if (estimatedWeightKg != null) 'estimated_weight_kg': estimatedWeightKg,
         if (vehicleType != null) 'vehicle_type': vehicleType,
+        if (orderValue != null) 'order_value': orderValue,
       },
     );
     final data = response.data['data'];

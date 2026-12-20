@@ -4,6 +4,7 @@ import '../../../../../core/di/injection.dart';
 import '../../../../../core/utils/api_error_mapper.dart';
 import '../../../../../core/utils/booking_geo_utils.dart';
 import '../../../../../core/utils/lesbuy_dropoff.dart';
+import '../../../../../core/utils/money.dart';
 import '../../../../../data/data_source/dto/order/create_order_request_dto.dart';
 import '../../../../../data/data_source/dto/voucher/validate_voucher_request_dto.dart';
 import '../../../../../data/data_source/dto/partner/store_branch.dart';
@@ -41,11 +42,16 @@ class LesbuyCheckoutState {
   final bool deliveryFeeKnown;
   final ({double lat, double lng})? quotedDropoff;
 
-  bool hasQuoteFor(OrderAddressDto? dropoff) =>
+  /// The item subtotal [deliveryFee] was quoted for: the API's service fee
+  /// grows with it.
+  final double? quotedOrderValue;
+
+  bool hasQuoteFor(OrderAddressDto? dropoff, {required double orderValue}) =>
       deliveryFeeKnown &&
       !isLoadingFare &&
       dropoff != null &&
-      quotedDropoff == (lat: dropoff.lat, lng: dropoff.lng);
+      quotedDropoff == (lat: dropoff.lat, lng: dropoff.lng) &&
+      quotedOrderValue == Money.toCentavos(orderValue);
 
   const LesbuyCheckoutState({
     this.deliveryFee = 0,
@@ -63,6 +69,7 @@ class LesbuyCheckoutState {
     this.selectedBranchId,
     this.deliveryFeeKnown = false,
     this.quotedDropoff,
+    this.quotedOrderValue,
   });
 
   LesbuyCheckoutState copyWith({
@@ -83,6 +90,7 @@ class LesbuyCheckoutState {
     List<StoreBranch>? branches,
     int? selectedBranchId,
     ({double lat, double lng})? quotedDropoff,
+    double? quotedOrderValue,
   }) {
     return LesbuyCheckoutState(
       deliveryFee: deliveryFee ?? this.deliveryFee,
@@ -102,6 +110,7 @@ class LesbuyCheckoutState {
       selectedBranchId: selectedBranchId ?? this.selectedBranchId,
       deliveryFeeKnown: deliveryFeeKnown ?? this.deliveryFeeKnown,
       quotedDropoff: quotedDropoff ?? this.quotedDropoff,
+      quotedOrderValue: quotedOrderValue ?? this.quotedOrderValue,
     );
   }
 }
@@ -171,6 +180,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
   Future<void> selectBranch(
     int branchId, {
     required OrderAddressDto? dropoff,
+    required double orderValue,
   }) async {
     final match = state.branches.where((b) => b.id == branchId);
     if (match.isEmpty || branchId == state.selectedBranchId) return;
@@ -181,7 +191,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
       pickupLng: branch.longitude!,
     );
     invalidateVoucher();
-    await refreshDeliveryFee(dropoff: dropoff);
+    await refreshDeliveryFee(dropoff: dropoff, orderValue: orderValue);
   }
 
   void setManualDeliveryFeeUncertain(bool uncertain) {
@@ -199,7 +209,10 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
     state = state.copyWith(deliveryFeeUncertain: false);
   }
 
-  Future<void> refreshDeliveryFee({required OrderAddressDto? dropoff}) async {
+  Future<void> refreshDeliveryFee({
+    required OrderAddressDto? dropoff,
+    required double orderValue,
+  }) async {
     if (_initializing) return;
     final request = ++_fareRequest;
     if (dropoff == null || !LesbuyDropoff.isValid(dropoff)) {
@@ -208,6 +221,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
       return;
     }
     final location = (lat: dropoff.lat, lng: dropoff.lng);
+    final value = Money.toCentavos(orderValue);
     if (state.quotedDropoff != location) invalidateVoucher();
 
     final rawDistanceM = BookingGeoUtils.distanceMeters(
@@ -225,6 +239,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
       deliveryFeeKnown: false,
       estimatedDistanceM: distanceM,
       quotedDropoff: location,
+      quotedOrderValue: value,
     );
 
     try {
@@ -235,6 +250,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
         pickupLng: state.pickupLng,
         dropoffLat: dropoff.lat,
         dropoffLng: dropoff.lng,
+        orderValue: value,
       );
       if (!mounted || request != _fareRequest) return;
       final normalizedFee = _normalizeDeliveryFee(fee);

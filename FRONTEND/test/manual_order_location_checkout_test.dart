@@ -43,6 +43,7 @@ import 'manual_pickup_map_test.dart' show delivery;
 class _Orders implements OrderRemoteDataSource {
   CreateOrderRequestDto? submitted;
   final quotes = <(LatLng, Completer<double?>)>[];
+  final quotedValues = <double?>[];
 
   @override
   Future<double?> getFareEstimateRaw({
@@ -54,7 +55,9 @@ class _Orders implements OrderRemoteDataSource {
     required double dropoffLng,
     double? estimatedWeightKg,
     String? vehicleType,
+    double? orderValue,
   }) {
+    quotedValues.add(orderValue);
     final pending = Completer<double?>();
     quotes.add((LatLng(dropoffLat, dropoffLng), pending));
     return pending.future;
@@ -459,6 +462,91 @@ void main() {
       },
     );
   }
+
+  testWidgets('changing the basket requotes delivery before checkout', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final orders = _Orders();
+    getIt.registerSingleton<OrderRemoteDataSource>(orders);
+    getIt.registerSingleton<PartnerRemoteDataSource>(_Partners());
+    getIt.registerSingleton<VoucherRemoteDataSource>(_Vouchers());
+    getIt.registerSingleton<ConnectivityService>(_Online());
+    addTearDown(getIt.reset);
+    final container = ProviderContainer(
+      overrides: [
+        profileProvider.overrideWith((_) => _Profile()),
+        authProvider.overrideWith(
+          (_) => AuthNotifier(_Login(), _Logout(), _Storage()),
+        ),
+        lespayProvider.overrideWith((_) => _Wallet()),
+        storeDetailProvider.overrideWith((_) => _StoreCart()),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(addressProvider.notifier).selectAddress(delivery());
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: StoreCartScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(orders.quotedValues, [199]);
+    orders.quotes.last.$2.complete(75);
+    await tester.pumpAndSettle();
+
+    final cart = container.read(storeDetailProvider.notifier);
+    final rice = container.read(storeDetailProvider).cartItems.single.product;
+    cart.updateCartItemQuantity(rice, 2);
+    cart.updateCartItemQuantity(rice, 3);
+    await tester.pump();
+    // The fee quoted for one sack must not be accepted for three.
+    await tester.tap(find.text('Checkout').last);
+    await tester.pump();
+    expect(orders.submitted, isNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    // Quick taps ask once, for the basket the customer ended up with.
+    expect(orders.quotedValues, [199, 597]);
+    orders.quotes.last.$2.complete(90);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(container.read(lesbuyCheckoutProvider).deliveryFee, 90);
+    await tester.tap(find.text('Checkout').last);
+    await tester.pumpAndSettle();
+    expect(orders.submitted, isNotNull);
+
+    // Emptying the cart has nothing to quote.
+    await cart.clearCart();
+    await tester.pump(const Duration(seconds: 1));
+    expect(orders.quotedValues, [199, 597]);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  test('a quote only holds for its own drop-off and basket', () async {
+    final orders = _Orders();
+    getIt.registerSingleton<OrderRemoteDataSource>(orders);
+    getIt.registerSingleton<PartnerRemoteDataSource>(_Partners());
+    getIt.registerSingleton<VoucherRemoteDataSource>(_Vouchers());
+    addTearDown(getIt.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    OrderAddressDto at(double lat) =>
+        OrderAddressDto(address: 'Home', lat: lat, lng: 121.06);
+    // Adding up centavos must not push a P500 basket into the next fee tier.
+    final quote = container
+        .read(lesbuyCheckoutProvider.notifier)
+        .refreshDeliveryFee(dropoff: at(14.75), orderValue: 500.00000000000006);
+    orders.quotes.single.$2.complete(75);
+    await quote;
+    expect(orders.quotedValues, [500]);
+    final state = container.read(lesbuyCheckoutProvider);
+    expect(state.hasQuoteFor(at(14.75), orderValue: 500), isTrue);
+    expect(state.hasQuoteFor(at(14.75), orderValue: 501), isFalse);
+    expect(state.hasQuoteFor(at(14.76), orderValue: 500), isFalse);
+    expect(state.hasQuoteFor(null, orderValue: 500), isFalse);
+  });
 
   testWidgets('editing a pinned drop-off starts from its confirmed details', (
     tester,

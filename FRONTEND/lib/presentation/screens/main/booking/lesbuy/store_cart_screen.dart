@@ -5,6 +5,7 @@ import 'package:lesgo/core/utils/voucher_service_utils.dart';
 import 'package:lesgo/core/utils/lesbuy_pickup_selection.dart';
 import 'package:lesgo/core/utils/lesbuy_dropoff.dart';
 import 'package:lesgo/core/theme/app_colors.dart';
+import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
@@ -53,6 +54,9 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
   String _paymentMethod = 'cash';
   bool _submitting = false;
 
+  /// Waits for quick quantity taps to settle before asking for a new fee.
+  Timer? _requoteTimer;
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +101,12 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
     );
   }
 
+  @override
+  void dispose() {
+    _requoteTimer?.cancel();
+    super.dispose();
+  }
+
   OrderAddressDto? _dropoff(AddressState state) => LesbuyDropoff.resolve(
     selection: _dropoffSelection,
     addresses: state.addresses,
@@ -105,6 +115,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
 
   void _syncDeliveryFeeQuote() {
     if (!_cartReady) return;
+    _requoteTimer?.cancel();
     final storeState = ref.read(storeDetailProvider);
     final manualState = ref.read(manualOrderProvider);
     final hasStoreItems = storeState.cartItems.isNotEmpty;
@@ -122,7 +133,10 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
 
     ref
         .read(lesbuyCheckoutProvider.notifier)
-        .refreshDeliveryFee(dropoff: _dropoff(ref.read(addressProvider)));
+        .refreshDeliveryFee(
+          dropoff: _dropoff(ref.read(addressProvider)),
+          orderValue: storeState.cartTotal,
+        );
   }
 
   @override
@@ -146,6 +160,13 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
     ref.listen(storeDetailProvider.select((s) => s.cartTotal), (prev, next) {
       if (prev != null && prev != next) {
         ref.read(lesbuyCheckoutProvider.notifier).invalidateVoucher();
+        _requoteTimer?.cancel();
+        if (next > 0) {
+          _requoteTimer = Timer(
+            const Duration(milliseconds: 600),
+            _syncDeliveryFeeQuote,
+          );
+        }
       }
     });
 
@@ -158,7 +179,10 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
     final addressState = ref.watch(addressProvider);
 
     final dropoff = _dropoff(addressState);
-    final hasQuote = lesbuyCheckout.hasQuoteFor(dropoff);
+    final hasQuote = lesbuyCheckout.hasQuoteFor(
+      dropoff,
+      orderValue: storeState.cartTotal,
+    );
 
     // Calculate totals
     final bool isStoreCartEmpty = storeState.cartItems.isEmpty;
@@ -253,7 +277,11 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                           if (_submitting) return;
                           ref
                               .read(lesbuyCheckoutProvider.notifier)
-                              .selectBranch(id, dropoff: dropoff);
+                              .selectBranch(
+                                id,
+                                dropoff: dropoff,
+                                orderValue: storeState.cartTotal,
+                              );
                         },
                       ),
                       SizedBox(height: ResponsiveUtils.spacing(context, 16)),
@@ -472,7 +500,10 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                       if (!isStoreCartEmpty &&
                           !ref
                               .read(lesbuyCheckoutProvider)
-                              .hasQuoteFor(dropoff)) {
+                              .hasQuoteFor(
+                                dropoff,
+                                orderValue: storeState.cartTotal,
+                              )) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: const Text(

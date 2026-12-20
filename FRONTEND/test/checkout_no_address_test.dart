@@ -24,6 +24,7 @@ class _Orders implements OrderRemoteDataSource {
     required double dropoffLng,
     String? vehicleType,
     double? estimatedWeightKg,
+    double? orderValue,
   }) async {
     estimateCalls++;
     return 55;

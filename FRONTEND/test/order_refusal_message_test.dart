@@ -40,6 +40,39 @@ OrderRemoteDataSource _refusedWith(int status, Map<String, dynamic> body) {
 }
 
 void main() {
+  test('a fare quote sends the basket value the fee depends on', () async {
+    final bodies = <Object?>[];
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            bodies.add(request.data);
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'data': {'estimated_fare': 90},
+                },
+              ),
+            );
+          },
+        ),
+      );
+    final fee = await OrderRemoteDataSource(_FakeDioClient(dio))
+        .getFareEstimateRaw(
+          serviceId: 4,
+          estimatedDistanceM: 1500,
+          pickupLat: 18.6,
+          pickupLng: 121.0,
+          dropoffLat: 18.61,
+          dropoffLng: 121.01,
+          orderValue: 700,
+        );
+    expect(fee, 90);
+    expect((bodies.single! as Map)['order_value'], 700);
+  });
+
   group('createOrder shows the server\'s reason', () {
     test('a store that blocked the customer says so', () {
       final datasource = _refusedWith(403, {
