@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../../../core/utils/address_text_utils.dart';
 import '../../../../domain/models/location/location_address.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/services/address_geocoder.dart';
@@ -87,8 +86,15 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   /// an older directions response cannot overwrite a newer one.
   int _routeSeq = 0;
 
+  /// The latest pick per endpoint, so a slow address lookup for an older pin
+  /// cannot replace a newer one.
+  int _pickupSeq = 0;
+  int _destinationSeq = 0;
+
   void reset() {
     _routeSeq++;
+    _pickupSeq++;
+    _destinationSeq++;
     state = LesgoLocationState(
       routePolylines: {},
       distanceInKm: null,
@@ -190,9 +196,11 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
 
   Future<void> updatePickup(LatLng location) async {
     print('🔍 LesgoLocation: updatePickup called with: $location');
+    final seq = ++_pickupSeq;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     final address = await _getAddressFromLocation(location);
     print('🔍 LesgoLocation: Pickup address fetched: ${address?.toString()}');
+    if (seq != _pickupSeq) return;
     state = state.copyWith(
       pickupLocation: location,
       pickupAddress: address,
@@ -214,12 +222,14 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
 
   Future<void> updateDestination(LatLng location) async {
     print('🔍 LesgoLocation: updateDestination called with: $location');
+    final seq = ++_destinationSeq;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     print('🔍 LesgoLocation: Fetching address for destination...');
     final address = await _getAddressFromLocation(location);
     print(
       '🔍 LesgoLocation: Destination address fetched: ${address?.toString()}',
     );
+    if (seq != _destinationSeq) return;
     _routeSeq++;
     state = state.copyWith(
       destinationLocation: location,
@@ -248,27 +258,27 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
     print(
       '🔍 LesgoLocation: updateDestinationWithAddress called with: $location, $formattedAddress',
     );
+    final seq = ++_destinationSeq;
     state = state.copyWith(selectedLocation: location, isLoading: true);
-    LocationAddress? address;
-
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      address = _parseAddressComponents(
-        addressComponents,
-        formattedAddress: formattedAddress,
-      );
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Use formatted address from Google Places API
-      address = _parseFormattedAddress(formattedAddress);
-    }
+    var address = LocationAddress.fromPlace(
+      formattedAddress: formattedAddress,
+      components: addressComponents,
+    );
 
     // Fallback to reverse geocoding if formatted address parsing fails
     if (address == null ||
         (address.houseNumberStreet == null &&
             address.subdivisionBarangay == null)) {
-      address = await _getAddressFromLocation(location);
+      address = await _getAddressFromLocation(location) ?? address;
+    }
+    // Picking the same place again must not erase what the customer typed.
+    if (state.destinationLocation == location) {
+      address =
+          address?.filledFrom(state.destinationAddress) ??
+          state.destinationAddress;
     }
 
+    if (seq != _destinationSeq) return;
     _routeSeq++;
     state = state.copyWith(
       destinationLocation: location,
@@ -292,27 +302,27 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
     String? formattedAddress,
     Map<String, String>? addressComponents,
   ) async {
+    final seq = ++_pickupSeq;
     state = state.copyWith(selectedLocation: location, isLoading: true);
-    LocationAddress? address;
-
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      address = _parseAddressComponents(
-        addressComponents,
-        formattedAddress: formattedAddress,
-      );
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Use formatted address from Google Places API
-      address = _parseFormattedAddress(formattedAddress);
-    }
+    var address = LocationAddress.fromPlace(
+      formattedAddress: formattedAddress,
+      components: addressComponents,
+    );
 
     // Fallback to reverse geocoding if formatted address parsing fails
     if (address == null ||
         (address.houseNumberStreet == null &&
             address.subdivisionBarangay == null)) {
-      address = await _getAddressFromLocation(location);
+      address = await _getAddressFromLocation(location) ?? address;
+    }
+    // Picking the same place again must not erase what the customer typed.
+    if (state.pickupLocation == location) {
+      address =
+          address?.filledFrom(state.pickupAddress) ??
+          state.pickupAddress;
     }
 
+    if (seq != _pickupSeq) return;
     state = state.copyWith(
       pickupLocation: location,
       pickupAddress: address,
@@ -326,48 +336,6 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
       routePolylines: {},
       clearDistance: true,
       isLoadingRoute: false,
-    );
-  }
-
-  LocationAddress? _parseAddressComponents(
-    Map<String, String> components, {
-    String? formattedAddress,
-  }) {
-    final ph = PhAddressParser.fromComponentMap(
-      components,
-      formattedAddress: formattedAddress,
-    );
-    return ph.isEmpty ? null : LocationAddress.fromPh(ph);
-  }
-
-  LocationAddress? _parseFormattedAddress(String formattedAddress) {
-    // Parse formatted address like "Malolos, Bulacan, Philippines"
-    // Split by comma and assign to appropriate fields
-    final parts = stripPlusCode(
-      formattedAddress,
-    ).split(',').map((e) => e.trim()).toList();
-
-    if (parts.isEmpty) {
-      return null; // No parts to parse
-    }
-
-    // For single part (e.g., just "Malolos")
-    if (parts.length == 1) {
-      return LocationAddress(
-        houseNumberStreet: null,
-        subdivisionBarangay: null,
-        cityProvince: parts[0],
-        zipCode: null,
-      );
-    }
-
-    // For multiple parts (e.g., "Malolos, Bulacan, Philippines")
-    // First part is subdivision/barangay, rest is city/province
-    return LocationAddress(
-      houseNumberStreet: null,
-      subdivisionBarangay: parts[0],
-      cityProvince: parts.sublist(1).join(', '),
-      zipCode: null,
     );
   }
 

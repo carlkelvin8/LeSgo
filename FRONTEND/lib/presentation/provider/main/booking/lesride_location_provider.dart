@@ -1,4 +1,3 @@
-import '../../../../core/utils/address_text_utils.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -273,24 +272,22 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
     _routeRequestId++;
 
     state = state.copyWith(selectedLocation: location, isLoading: true);
-    LocationAddress? address;
-
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      address = _parseAddressComponents(
-        addressComponents,
-        formattedAddress: formattedAddress,
-      );
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Use formatted address from Google Places API
-      address = _parseFormattedAddress(formattedAddress);
-    }
+    var address = LocationAddress.fromPlace(
+      formattedAddress: formattedAddress,
+      components: addressComponents,
+    );
 
     // Fallback to reverse geocoding if formatted address parsing fails
     if (address == null ||
         (address.houseNumberStreet == null &&
             address.subdivisionBarangay == null)) {
-      address = await _getAddressFromLocation(location);
+      address = await _getAddressFromLocation(location) ?? address;
+    }
+    // Picking the same place again must not erase what the customer typed.
+    if (state.destinationLocation == location) {
+      address =
+          address?.filledFrom(state.destinationAddress) ??
+          state.destinationAddress;
     }
 
     if (requestId != _destinationRequestId) return;
@@ -318,24 +315,22 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
     final requestId = ++_pickupRequestId;
     _routeRequestId++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
-    LocationAddress? address;
-
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      address = _parseAddressComponents(
-        addressComponents,
-        formattedAddress: formattedAddress,
-      );
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Use formatted address from Google Places API
-      address = _parseFormattedAddress(formattedAddress);
-    }
+    var address = LocationAddress.fromPlace(
+      formattedAddress: formattedAddress,
+      components: addressComponents,
+    );
 
     // Fallback to reverse geocoding if formatted address parsing fails
     if (address == null ||
         (address.houseNumberStreet == null &&
             address.subdivisionBarangay == null)) {
-      address = await _getAddressFromLocation(location);
+      address = await _getAddressFromLocation(location) ?? address;
+    }
+    // Picking the same place again must not erase what the customer typed.
+    if (state.pickupLocation == location) {
+      address =
+          address?.filledFrom(state.pickupAddress) ??
+          state.pickupAddress;
     }
 
     if (requestId != _pickupRequestId) return;
@@ -349,52 +344,6 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
     // DON'T fetch route here - only fetch when user confirms location
     // Clear route since pickup changed
     state = state.copyWith(routePolylines: {}, clearRouteMetrics: true);
-  }
-
-  LocationAddress? _parseAddressComponents(
-    Map<String, String> components, {
-    String? formattedAddress,
-  }) {
-    final ph = PhAddressParser.fromComponentMap(
-      components,
-      formattedAddress: formattedAddress,
-    );
-    return ph.isEmpty ? null : LocationAddress.fromPh(ph);
-  }
-
-  LocationAddress? _parseFormattedAddress(String formattedAddress) {
-    // Parse formatted address like "Malolos, Bulacan, Philippines"
-    // Split by comma and assign to appropriate fields
-    final parts = stripPlusCode(
-      formattedAddress,
-    ).split(',').map((e) => e.trim()).toList();
-
-    if (parts.isEmpty) return null;
-
-    // For city/region names like "Malolos, Bulacan, Philippines"
-    // We'll use the first part as subdivisionBarangay and combine city/province
-    String? subdivisionBarangay;
-    String? cityProvince;
-
-    if (parts.isEmpty) {
-      subdivisionBarangay = parts[0];
-    }
-
-    if (parts.length >= 2) {
-      // Combine city and province (e.g., "Bulacan, Philippines" -> "Bulacan, Philippines")
-      cityProvince = parts.sublist(1).join(', ');
-    } else if (parts.length == 1) {
-      // If only one part, use it as cityProvince
-      cityProvince = parts[0];
-      subdivisionBarangay = null;
-    }
-
-    return LocationAddress(
-      houseNumberStreet: null, // Not available from formatted address
-      subdivisionBarangay: subdivisionBarangay,
-      cityProvince: cityProvince,
-      zipCode: null, // Not available from formatted address
-    );
   }
 
   void setSelectedLocation(LatLng location) {

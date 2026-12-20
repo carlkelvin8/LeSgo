@@ -8,11 +8,18 @@ class MapRecentPlace {
   final double latitude;
   final double longitude;
 
+  /// What Google said about the place when it was first picked, so picking it
+  /// again gives the same address. Empty for places saved by older versions.
+  final String? formattedAddress;
+  final Map<String, String> addressComponents;
+
   const MapRecentPlace({
     required this.placeId,
     required this.description,
     required this.latitude,
     required this.longitude,
+    this.formattedAddress,
+    this.addressComponents = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -20,14 +27,21 @@ class MapRecentPlace {
         'description': description,
         'latitude': latitude,
         'longitude': longitude,
+        if (formattedAddress != null) 'formatted_address': formattedAddress,
+        if (addressComponents.isNotEmpty) 'components': addressComponents,
       };
 
   factory MapRecentPlace.fromJson(Map<String, dynamic> json) {
+    final components = json['components'];
     return MapRecentPlace(
       placeId: json['place_id']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
+      formattedAddress: json['formatted_address']?.toString(),
+      addressComponents: components is Map
+          ? components.map((k, v) => MapEntry('$k', '$v'))
+          : const {},
     );
   }
 }

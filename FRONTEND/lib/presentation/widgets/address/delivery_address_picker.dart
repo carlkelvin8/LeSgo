@@ -16,6 +16,7 @@ const _line = Color(0xFFEAE2EF);
 void showDeliveryAddressPicker(
   BuildContext context, {
   required void Function(BuildContext, AddressDto) onSelected,
+  bool selectForAccount = true,
 }) {
   showModalBottomSheet<void>(
     context: context,
@@ -30,14 +31,19 @@ void showDeliveryAddressPicker(
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (context) => _DeliveryAddressPicker(
       onSelected: (address) => onSelected(context, address),
+      selectForAccount: selectForAccount,
     ),
   );
 }
 
 class _DeliveryAddressPicker extends ConsumerStatefulWidget {
-  const _DeliveryAddressPicker({required this.onSelected});
+  const _DeliveryAddressPicker({
+    required this.onSelected,
+    required this.selectForAccount,
+  });
 
   final ValueChanged<AddressDto> onSelected;
+  final bool selectForAccount;
 
   @override
   ConsumerState<_DeliveryAddressPicker> createState() =>
@@ -159,7 +165,11 @@ class _DeliveryAddressPickerState
                     address: address,
                     selected: address.id == state.selectedAddress?.id,
                     onTap: () {
-                      ref.read(addressProvider.notifier).selectAddress(address);
+                      if (widget.selectForAccount) {
+                        ref
+                            .read(addressProvider.notifier)
+                            .selectAddress(address);
+                      }
                       widget.onSelected(address);
                     },
                   ),

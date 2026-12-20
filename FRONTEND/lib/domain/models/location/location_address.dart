@@ -45,6 +45,28 @@ class LocationAddress {
     );
   }
 
+  /// Builds the address of a place picked from search, recents or the address
+  /// book. Google's components win; plain text is only read without them.
+  /// Returns null when neither says anything.
+  static LocationAddress? fromPlace({
+    String? formattedAddress,
+    Map<String, String>? components,
+  }) {
+    final ph = components != null && components.isNotEmpty
+        ? PhAddressParser.fromComponentMap(
+            components,
+            formattedAddress: formattedAddress,
+          )
+        : PhAddressParser.fromFormattedAddress(formattedAddress ?? '');
+    return ph.isEmpty ? null : LocationAddress.fromPh(ph);
+  }
+
+  /// This address, keeping what [previous] knew about the same pin (such as a
+  /// typed landmark) where this one is blank.
+  LocationAddress filledFrom(LocationAddress? previous) => previous == null
+      ? this
+      : LocationAddress.fromPh(asPh.filledFrom(previous.asPh));
+
   /// The detailed pieces, rebuilt from the older single-line fields when this
   /// address was not created from details.
   PhAddress get asPh {
@@ -112,6 +134,23 @@ class LocationAddress {
       isDefault: isDefault ?? this.isDefault,
       details: details ?? this.details,
     );
+  }
+
+  static const _maxOrderAddress = 255;
+
+  /// What an order carries to the rider: the address plus the landmark, within
+  /// the API's limit. The address itself is never shortened to fit a landmark.
+  String get riderText {
+    final address = toString();
+    final mark = asPh.landmark.trim();
+    final text = mark.isEmpty
+        ? address
+        : address.isEmpty
+        ? mark
+        : '$address (Landmark: $mark)';
+    return text.length <= _maxOrderAddress
+        ? text
+        : text.substring(0, _maxOrderAddress);
   }
 
   /// Human-readable address. Used wherever an address is sent to the API or

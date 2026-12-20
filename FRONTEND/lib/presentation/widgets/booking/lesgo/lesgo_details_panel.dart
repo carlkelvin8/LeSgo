@@ -51,48 +51,8 @@ class LesgoDetailsPanel extends ConsumerWidget {
   final TextEditingController? dropoffNotesController;
 
   String _formatAddress(LocationAddress address) {
-    // For the cityProvince field, we're now storing the full detailed address
-    if (address.cityProvince != null && address.cityProvince!.isNotEmpty) {
-      // If it contains commas, it's likely a detailed address
-      if (address.cityProvince!.contains(',')) {
-        return address.cityProvince!;
-      }
-      // Otherwise, try to build a more detailed address from parts
-      final parts = <String>[];
-
-      if (address.houseNumberStreet != null &&
-          address.houseNumberStreet!.isNotEmpty) {
-        parts.add(address.houseNumberStreet!);
-      }
-
-      if (address.subdivisionBarangay != null &&
-          address.subdivisionBarangay!.isNotEmpty) {
-        parts.add(address.subdivisionBarangay!);
-      }
-
-      parts.add(address.cityProvince!);
-
-      return parts.join(', ');
-    }
-
-    // Fallback to building from parts
-    final parts = <String>[];
-
-    if (address.houseNumberStreet != null &&
-        address.houseNumberStreet!.isNotEmpty) {
-      parts.add(address.houseNumberStreet!);
-    }
-
-    if (address.subdivisionBarangay != null &&
-        address.subdivisionBarangay!.isNotEmpty) {
-      parts.add(address.subdivisionBarangay!);
-    }
-
-    if (parts.isNotEmpty) {
-      return parts.join(', ');
-    }
-
-    return 'Address not available';
+    final text = address.toString();
+    return text.isEmpty ? 'Address not available' : text;
   }
 
   @override

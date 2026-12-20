@@ -273,6 +273,8 @@ class LesgoMainContent extends ConsumerWidget {
               onPressed: () async {
                 // Pinned spots are often only city-level, so ask the customer
                 // to confirm and complete the exact address first.
+                await notifier.applyPin();
+                if (!context.mounted) return;
                 final loc = ref.read(lesgoLocationProvider);
                 final current = selectingDestination
                     ? loc.destinationAddress
@@ -291,7 +293,7 @@ class LesgoMainContent extends ConsumerWidget {
                       destination: selectingDestination,
                       details: result,
                     );
-                notifier.confirmSelection();
+                await notifier.confirmSelection();
               },
             ),
           ),

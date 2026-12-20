@@ -4,7 +4,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../../domain/models/location/location_address.dart';
 import '../../../../core/services/address_geocoder.dart';
-import '../../../../core/utils/ph_address.dart';
 
 class LocationState {
   final LatLng? currentLocation;
@@ -136,71 +135,19 @@ class LocationNotifier extends StateNotifier<LocationState> {
     Map<String, String>? addressComponents,
   ) async {
     state = state.copyWith(selectedLocation: location, isLoading: true);
-    LocationAddress? address;
-
-    if (addressComponents != null && addressComponents.isNotEmpty) {
-      // Use structured address components from Google Places API
-      address = _parseAddressComponents(
-        addressComponents,
-        formattedAddress: formattedAddress,
-      );
-    } else if (formattedAddress != null && formattedAddress.isNotEmpty) {
-      // Use formatted address from Google Places API
-      address = _parseFormattedAddress(formattedAddress);
-    }
+    var address = LocationAddress.fromPlace(
+      formattedAddress: formattedAddress,
+      components: addressComponents,
+    );
 
     // Fallback to reverse geocoding if formatted address parsing fails
     if (address == null ||
         (address.houseNumberStreet == null &&
             address.subdivisionBarangay == null)) {
-      address = await _getAddressFromLocation(location);
+      address = await _getAddressFromLocation(location) ?? address;
     }
 
     state = state.copyWith(address: address, isLoading: false);
-  }
-
-  LocationAddress? _parseAddressComponents(
-    Map<String, String> components, {
-    String? formattedAddress,
-  }) {
-    final ph = PhAddressParser.fromComponentMap(
-      components,
-      formattedAddress: formattedAddress,
-    );
-    return ph.isEmpty ? null : LocationAddress.fromPh(ph);
-  }
-
-  LocationAddress? _parseFormattedAddress(String formattedAddress) {
-    // Parse formatted address like "Malolos, Bulacan, Philippines"
-    // Split by comma and assign to appropriate fields
-    final parts = formattedAddress.split(',').map((e) => e.trim()).toList();
-
-    if (parts.isEmpty) return null;
-
-    // For city/region names like "Malolos, Bulacan, Philippines"
-    // We'll use the first part as subdivisionBarangay and combine city/province
-    String? subdivisionBarangay;
-    String? cityProvince;
-
-    if (parts.isEmpty) {
-      subdivisionBarangay = parts[0];
-    }
-
-    if (parts.length >= 2) {
-      // Combine city and province (e.g., "Bulacan, Philippines" -> "Bulacan, Philippines")
-      cityProvince = parts.sublist(1).join(', ');
-    } else if (parts.length == 1) {
-      // If only one part, use it as cityProvince
-      cityProvince = parts[0];
-      subdivisionBarangay = null;
-    }
-
-    return LocationAddress(
-      houseNumberStreet: null, // Not available from formatted address
-      subdivisionBarangay: subdivisionBarangay,
-      cityProvince: cityProvince,
-      zipCode: null, // Not available from formatted address
-    );
   }
 
   Future<void> updatePickup(LatLng location) async {

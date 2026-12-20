@@ -311,22 +311,29 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
     openMapSelection();
   }
 
+  /// Moves the endpoint being edited to the pin, if it is not there already.
+  /// An endpoint already at the pin keeps its address: looking it up again
+  /// would erase the details the customer just confirmed.
+  Future<void> applyPin() async {
+    final location = _ref.read(lesrideLocationProvider);
+    final pin = location.selectedLocation;
+    final endpoint = state.selectingDestination
+        ? location.destinationLocation
+        : location.pickupLocation;
+    if (pin == null || pin == endpoint) return;
+    final notifier = _ref.read(lesrideLocationProvider.notifier);
+    await (state.selectingDestination
+        ? notifier.updateDestination(pin)
+        : notifier.updatePickup(pin));
+  }
+
   Future<void> confirmSelection() async {
     print(
       '🔵 LesRide: confirmSelection() called - this is the ONLY place routes should be calculated',
     );
 
-    final locationNotifier = _ref.read(lesrideLocationProvider.notifier);
-    var locationState = _ref.read(lesrideLocationProvider);
-    final pin = locationState.selectedLocation;
-    if (pin != null) {
-      if (state.selectingDestination) {
-        await locationNotifier.updateDestination(pin);
-      } else {
-        await locationNotifier.updatePickup(pin);
-      }
-      locationState = _ref.read(lesrideLocationProvider);
-    }
+    await applyPin();
+    final locationState = _ref.read(lesrideLocationProvider);
 
     state = state.copyWith(
       isFullscreen: false,
@@ -626,7 +633,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
             estimatedDistanceM: (locationState.distanceInKm! * 1000).round(),
             pickup: OrderAddressDto(
               address:
-                  locationState.pickupAddress?.toString() ?? 'Pickup Location',
+                  locationState.pickupAddress?.riderText ?? 'Pickup Location',
               lat: pickup.latitude,
               lng: pickup.longitude,
               contactName: user?.name ?? 'Customer',
@@ -634,7 +641,7 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
             ),
             dropoff: OrderAddressDto(
               address:
-                  locationState.destinationAddress?.toString() ?? 'Destination',
+                  locationState.destinationAddress?.riderText ?? 'Destination',
               lat: dropoff.latitude,
               lng: dropoff.longitude,
               contactName: user?.name ?? 'Customer',

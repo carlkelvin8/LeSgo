@@ -208,6 +208,8 @@ class LesrideMainContent extends ConsumerWidget {
                 // Pinned spots are often only city-level, so ask the customer
                 // to confirm and complete the exact address first.
                 final destination = lesrideState.selectingDestination;
+                await notifier.applyPin();
+                if (!context.mounted) return;
                 final loc = ref.read(lesrideLocationProvider);
                 final current = destination
                     ? loc.destinationAddress
@@ -226,7 +228,7 @@ class LesrideMainContent extends ConsumerWidget {
                       destination: destination,
                       details: result,
                     );
-                notifier.confirmSelection();
+                await notifier.confirmSelection();
               },
             ),
           ),

@@ -476,21 +476,26 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
     openMapSelection();
   }
 
+  /// Moves the endpoint being edited to the pin, if it is not there already.
+  /// An endpoint already at the pin keeps its address: looking it up again
+  /// would erase the details the customer just confirmed.
+  Future<void> applyPin() async {
+    final location = _ref.read(lesgoLocationProvider);
+    final pin = location.selectedLocation;
+    final endpoint = state.selectingDestination
+        ? location.destinationLocation
+        : location.pickupLocation;
+    if (pin == null || pin == endpoint) return;
+    final notifier = _ref.read(lesgoLocationProvider.notifier);
+    await (state.selectingDestination
+        ? notifier.updateDestination(pin)
+        : notifier.updatePickup(pin));
+  }
+
   Future<void> confirmSelection() async {
     print('🔍 LesGo: confirmSelection called');
-    final locationNotifier = _ref.read(lesgoLocationProvider.notifier);
-    var locationState = _ref.read(lesgoLocationProvider);
-
-    // Sync map pin → pickup/destination + reverse geocode address text
-    final pin = locationState.selectedLocation;
-    if (pin != null) {
-      if (state.selectingDestination) {
-        await locationNotifier.updateDestination(pin);
-      } else {
-        await locationNotifier.updatePickup(pin);
-      }
-      locationState = _ref.read(lesgoLocationProvider);
-    }
+    await applyPin();
+    final locationState = _ref.read(lesgoLocationProvider);
 
     // Selection already stored in provider on tap; just close overlay
     state = state.copyWith(
@@ -903,7 +908,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
             estimatedDistanceM: estimatedDistanceM,
             pickup: OrderAddressDto(
               address:
-                  _nonEmpty(updatedLocationState.pickupAddress?.toString()) ??
+                  _nonEmpty(updatedLocationState.pickupAddress?.riderText) ??
                   state.selectedPickupAddress?.addressLine1 ??
                   'Pickup Location',
               lat: pickup.latitude,
@@ -920,7 +925,7 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
             dropoff: OrderAddressDto(
               address:
                   _nonEmpty(
-                    updatedLocationState.destinationAddress?.toString(),
+                    updatedLocationState.destinationAddress?.riderText,
                   ) ??
                   state.selectedDropoffAddress?.addressLine1 ??
                   'Destination',

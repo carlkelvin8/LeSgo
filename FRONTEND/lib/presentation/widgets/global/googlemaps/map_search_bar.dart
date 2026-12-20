@@ -11,6 +11,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/services/map_recent_search_service.dart';
+import '../../../../core/utils/ph_address.dart';
 import '../../../../core/utils/responsive_utils.dart';
 import '../../../provider/main/address/address_provider.dart';
 import '../../../provider/main/location/location_provider.dart';
@@ -298,7 +299,7 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
       final formattedAddress = rawFormattedAddress == null
           ? null
           : stripPlusCode(rawFormattedAddress);
-      final addressComponents = _parseAddressComponents(
+      final addressComponents = PhAddressParser.componentMap(
         result['address_components'],
       );
       final title =
@@ -383,8 +384,8 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
 
     await _confirmPlace(
       latLng: latLng,
-      formattedAddress: place.description,
-      addressComponents: {},
+      formattedAddress: place.formattedAddress ?? place.description,
+      addressComponents: place.addressComponents,
       placeId: place.placeId,
       description: place.description,
     );
@@ -406,6 +407,8 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
           description: description,
           latitude: latLng.latitude,
           longitude: latLng.longitude,
+          formattedAddress: formattedAddress,
+          addressComponents: addressComponents,
         ),
       );
       _loadRecent();
@@ -418,51 +421,6 @@ class _MapSearchBarState extends ConsumerState<MapSearchBar> {
       _isSearching = false;
       _pendingPreview = null;
     });
-  }
-
-  Map<String, String> _parseAddressComponents(dynamic raw) {
-    final addressComponents = <String, String>{};
-    if (raw is! List) return addressComponents;
-
-    for (final component in raw) {
-      if (component is! Map) continue;
-      final types = component['types'];
-      final longName = component['long_name']?.toString();
-      if (types is! List || longName == null || longName.isEmpty) continue;
-
-      if (types.contains('street_number')) {
-        addressComponents['street_number'] = longName;
-        addressComponents['houseNumber'] = longName;
-      } else if (types.contains('route')) {
-        addressComponents['route'] = longName;
-        addressComponents['streetName'] = longName;
-      } else if (types.contains('subpremise')) {
-        addressComponents['subpremise'] ??= longName;
-      } else if (types.contains('premise')) {
-        addressComponents['premise'] ??= longName;
-      } else if (types.contains('neighborhood')) {
-        addressComponents['neighborhood'] ??= longName;
-      } else if (types.contains('sublocality_level_1') ||
-          types.contains('sublocality')) {
-        addressComponents['barangay'] ??= longName;
-      } else if (types.contains('sublocality_level_2') ||
-          types.contains('sublocality_level_3')) {
-        addressComponents['sublocality2'] ??= longName;
-      } else if (types.contains('locality')) {
-        addressComponents['city'] = longName;
-      } else if (types.contains('administrative_area_level_1')) {
-        addressComponents['province'] = longName;
-      } else if (types.contains('administrative_area_level_2')) {
-        addressComponents['admin2'] ??= longName;
-      } else if (types.contains('country')) {
-        addressComponents['country'] = longName;
-      } else if (types.contains('postal_code')) {
-        addressComponents['postal_code'] = longName;
-        addressComponents['zipCode'] = longName;
-      }
-    }
-
-    return addressComponents;
   }
 
   double? _parseDouble(dynamic value) {

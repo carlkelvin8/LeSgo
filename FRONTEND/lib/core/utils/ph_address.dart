@@ -49,6 +49,23 @@ class PhAddress {
     landmark: landmark ?? this.landmark,
   );
 
+  /// This address with its blank parts taken from [other].
+  PhAddress filledFrom(PhAddress other) {
+    String or(String a, String b) => a.trim().isNotEmpty ? a : b;
+    return PhAddress(
+      block: or(block, other.block),
+      lot: or(lot, other.lot),
+      houseNumber: or(houseNumber, other.houseNumber),
+      street: or(street, other.street),
+      subdivision: or(subdivision, other.subdivision),
+      barangay: or(barangay, other.barangay),
+      city: or(city, other.city),
+      province: or(province, other.province),
+      zip: or(zip, other.zip),
+      landmark: or(landmark, other.landmark),
+    );
+  }
+
   bool get isEmpty =>
       [block, lot, houseNumber, street, subdivision, barangay, city, province, zip]
           .every((p) => p.trim().isEmpty);
@@ -185,6 +202,145 @@ class PhAddressParser {
     return (block: block.toUpperCase(), lot: lot.toUpperCase(), rest: rest);
   }
 
+  /// Google's level 1 area in the Philippines is usually the region, with the
+  /// province at level 2 ("Cagayan" in "Cagayan Valley"). Some results put the
+  /// province at level 1 instead, so regions are recognised by name.
+  static const _regions = {
+    'ilocos region',
+    'cagayan valley',
+    'central luzon',
+    'calabarzon',
+    'mimaropa',
+    'mimaropa region',
+    'southwestern tagalog region',
+    'bicol',
+    'bicol region',
+    'cordillera administrative region',
+    'western visayas',
+    'central visayas',
+    'eastern visayas',
+    'negros island region',
+    'zamboanga peninsula',
+    'northern mindanao',
+    'davao region',
+    'soccsksargen',
+    'caraga',
+    'bangsamoro',
+    'bangsamoro autonomous region in muslim mindanao',
+    'autonomous region in muslim mindanao',
+  };
+
+  /// Metro Manila is not listed above: it has no provinces, and its level 2 is
+  /// only a district.
+  static String _province(String level1, String level2) =>
+      _regions.contains(level1.toLowerCase()) ? level2 : level1;
+
+  static final _barangayRe = RegExp(
+    r'^(barangay|brgy\.?)\s+',
+    caseSensitive: false,
+  );
+  static final _streetRe = RegExp(
+    r'\d|\b(street|st|road|rd|avenue|ave|highway|hwy|boulevard|blvd|drive|lane|purok|sitio)\b',
+    caseSensitive: false,
+  );
+
+  /// Reads an address that only exists as text, such as a saved address or a
+  /// place picked by an older app version. Text ends with "city, province";
+  /// everything before that stays on the street line unless it names itself a
+  /// barangay, so a store name is never mistaken for one.
+  static PhAddress fromFormattedAddress(String text) {
+    final parts = (_stripPlusCode(text) ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.isNotEmpty && parts.last.toLowerCase() == 'philippines') {
+      parts.removeLast();
+    }
+    if (parts.isEmpty) return const PhAddress();
+
+    var zip = '';
+    final zipMatch = RegExp(
+      r'^(?:(\d{4})\s+(.+)|(.+?)\s+(\d{4}))$',
+    ).firstMatch(parts.last);
+    if (zipMatch != null) {
+      zip = zipMatch.group(1) ?? zipMatch.group(4)!;
+      parts.last = zipMatch.group(2) ?? zipMatch.group(3)!;
+    }
+
+    var province = '';
+    if (parts.length > 1 &&
+        !_barangayRe.hasMatch(parts[parts.length - 2]) &&
+        !_streetRe.hasMatch(parts[parts.length - 2])) {
+      province = parts.removeLast();
+    }
+    final city = parts.removeLast();
+
+    var barangay = '';
+    final line = <String>[];
+    for (final part in parts) {
+      if (barangay.isEmpty && _barangayRe.hasMatch(part)) {
+        barangay = part.replaceFirst(_barangayRe, '');
+      } else {
+        line.add(part);
+      }
+    }
+    final found = extractBlockLot(line.join(', '));
+    return PhAddress(
+      block: found.block,
+      lot: found.lot,
+      street: found.rest
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .join(', '),
+      barangay: barangay,
+      city: city,
+      province: province,
+      zip: zip,
+    );
+  }
+
+  /// Flattens Google's `address_components` into the map the place search
+  /// passes around (and recent places store).
+  static Map<String, String> componentMap(Object? raw) {
+    final map = <String, String>{};
+    if (raw is! List) return map;
+    for (final component in raw) {
+      if (component is! Map) continue;
+      final types = component['types'];
+      final name = component['long_name']?.toString() ?? '';
+      if (types is! List || name.isEmpty) continue;
+      final key = _componentKeys.entries
+          .where((e) => types.contains(e.key))
+          .map((e) => e.value)
+          .firstOrNull;
+      if (key != null) {
+        map.putIfAbsent(key, () => name);
+      } else if (types.isEmpty && _barangayRe.hasMatch(name)) {
+        map.putIfAbsent('barangay', () => name);
+      }
+    }
+    return map;
+  }
+
+  /// Checked in order: Google tags one component with several types.
+  static const _componentKeys = {
+    'street_number': 'houseNumber',
+    'route': 'streetName',
+    'subpremise': 'subpremise',
+    'premise': 'premise',
+    'neighborhood': 'neighborhood',
+    'sublocality_level_1': 'barangay',
+    'sublocality': 'barangay',
+    'sublocality_level_2': 'sublocality2',
+    'sublocality_level_3': 'sublocality2',
+    'locality': 'city',
+    'administrative_area_level_1': 'admin1',
+    'administrative_area_level_2': 'admin2',
+    'postal_code': 'zipCode',
+  };
+
   static bool _isPlusCodeOnly(List<dynamic> types) =>
       types.isNotEmpty && types.every((t) => t == 'plus_code');
 
@@ -226,7 +382,7 @@ class PhAddressParser {
       ..sublocality1 = m['barangay']
       ..sublocality2 = m['sublocality2']
       ..locality = m['city']
-      ..admin1 = m['province']
+      ..admin1 = m['admin1'] ?? m['province']
       ..admin2 = m['admin2']
       ..postal = m['zipCode'] ?? m['postal_code'];
     return c.build(formatted: _stripPlusCode(formattedAddress));
@@ -300,6 +456,8 @@ class _Collector {
       _set(admin5, name, (v) => admin5 = v);
     } else if (t('postal_code')) {
       _set(postal, name, (v) => postal = v);
+    } else if (types.isEmpty && PhAddressParser._barangayRe.hasMatch(name)) {
+      _set(sublocality1, name, (v) => sublocality1 = v);
     }
   }
 
@@ -309,7 +467,7 @@ class _Collector {
     final city = _clean(locality).isNotEmpty
         ? _clean(locality)
         : (_clean(admin2).isNotEmpty ? _clean(admin2) : _clean(admin3));
-    var province = _clean(admin1);
+    var province = PhAddressParser._province(_clean(admin1), _clean(admin2));
     if (province == city && _clean(admin2).isNotEmpty) province = _clean(admin2);
 
     // Block and lot can hide in the premise, route or the formatted address.
