@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/lesbuy_dropoff.dart';
 import '../../../../presentation/screens/main/booking/leseat/leseat_screen.dart';
 import '../../../../presentation/screens/main/booking/leseat/restaurant_detail_screen.dart';
 import '../../../../presentation/screens/main/booking/leseat/menu_item_detail_screen.dart';
@@ -73,8 +74,11 @@ class BookingRouter {
     }
 
     if (settings.name == BookingRoutes.lesbuyCart) {
+      final initial = settings.arguments;
       return MaterialPageRoute(
-        builder: (_) => const StoreCartScreen(),
+        builder: (_) => StoreCartScreen(
+          initialDropoff: initial is LesbuyDropoff ? initial : null,
+        ),
         settings: settings,
       );
     }
@@ -83,7 +87,10 @@ class BookingRouter {
       final args = settings.arguments as Map<String, dynamic>?;
       final fromCart = args?['fromCart'] as bool? ?? false;
       return MaterialPageRoute(
-        builder: (_) => ManualOrderScreen(fromCart: fromCart),
+        builder: (_) => ManualOrderScreen(
+          fromCart: fromCart,
+          initialDropoff: args?['dropoff'] as LesbuyDropoff?,
+        ),
         settings: settings,
       );
     }

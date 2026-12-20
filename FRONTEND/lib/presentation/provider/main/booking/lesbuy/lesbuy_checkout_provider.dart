@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/di/injection.dart';
 import '../../../../../core/utils/api_error_mapper.dart';
 import '../../../../../core/utils/booking_geo_utils.dart';
+import '../../../../../core/utils/lesbuy_dropoff.dart';
+import '../../../../../data/data_source/dto/order/create_order_request_dto.dart';
 import '../../../../../data/data_source/dto/voucher/validate_voucher_request_dto.dart';
 import '../../../../../data/data_source/dto/partner/store_branch.dart';
 import '../../../../../data/data_source/order_remote_datasource.dart';
@@ -33,9 +35,17 @@ class LesbuyCheckoutState {
     }
     return null;
   }
+
   /// True only once a real fare estimate has been received for the current
   /// drop-off. Store checkouts must not proceed while this is false.
   final bool deliveryFeeKnown;
+  final ({double lat, double lng})? quotedDropoff;
+
+  bool hasQuoteFor(OrderAddressDto? dropoff) =>
+      deliveryFeeKnown &&
+      !isLoadingFare &&
+      dropoff != null &&
+      quotedDropoff == (lat: dropoff.lat, lng: dropoff.lng);
 
   const LesbuyCheckoutState({
     this.deliveryFee = 0,
@@ -52,6 +62,7 @@ class LesbuyCheckoutState {
     this.branches = const [],
     this.selectedBranchId,
     this.deliveryFeeKnown = false,
+    this.quotedDropoff,
   });
 
   LesbuyCheckoutState copyWith({
@@ -71,6 +82,7 @@ class LesbuyCheckoutState {
     bool clearVoucherError = false,
     List<StoreBranch>? branches,
     int? selectedBranchId,
+    ({double lat, double lng})? quotedDropoff,
   }) {
     return LesbuyCheckoutState(
       deliveryFee: deliveryFee ?? this.deliveryFee,
@@ -89,6 +101,7 @@ class LesbuyCheckoutState {
       branches: branches ?? this.branches,
       selectedBranchId: selectedBranchId ?? this.selectedBranchId,
       deliveryFeeKnown: deliveryFeeKnown ?? this.deliveryFeeKnown,
+      quotedDropoff: quotedDropoff ?? this.quotedDropoff,
     );
   }
 }
@@ -100,20 +113,26 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
   final OrderRemoteDataSource _orders = getIt<OrderRemoteDataSource>();
   final VoucherRemoteDataSource _vouchers = getIt<VoucherRemoteDataSource>();
   final PartnerRemoteDataSource _partners = getIt<PartnerRemoteDataSource>();
+  int _fareRequest = 0;
+  bool _initializing = false;
 
   Future<void> initialize({required String? storePartnerId}) async {
     final id = int.tryParse(storePartnerId ?? '');
-    state = state.copyWith(partnerId: id, clearVoucherError: true);
-    if (id != null) {
-      await _loadPartnerPickup(id);
+    _fareRequest++;
+    state = LesbuyCheckoutState(partnerId: id);
+    _initializing = true;
+    try {
+      if (id != null) await _loadPartnerPickup(id);
+    } finally {
+      _initializing = false;
     }
-    await refreshDeliveryFee(dropoffLat: null, dropoffLng: null);
   }
 
   Future<void> _loadPartnerPickup(int partnerId) async {
     // Multi-branch stores: default to the open branch nearest the customer.
     try {
       final all = await _partners.getBranches(partnerId);
+      if (!mounted || state.partnerId != partnerId) return;
       if (all.isNotEmpty) {
         final drop = _ref.read(addressProvider).deliveryAddress;
         final orderable = StoreBranch.orderableNearest(
@@ -137,6 +156,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
     }
     try {
       final partner = await _partners.getPartner(partnerId);
+      if (!mounted || state.partnerId != partnerId) return;
       // Use partner's actual coordinates (from primary branch) as pickup point
       if (partner.latitude != null && partner.longitude != null) {
         state = state.copyWith(
@@ -148,7 +168,10 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
   }
 
   /// Switch the pickup branch and re-price delivery from it.
-  Future<void> selectBranch(int branchId) async {
+  Future<void> selectBranch(
+    int branchId, {
+    required OrderAddressDto? dropoff,
+  }) async {
     final match = state.branches.where((b) => b.id == branchId);
     if (match.isEmpty || branchId == state.selectedBranchId) return;
     final branch = match.first;
@@ -157,55 +180,52 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
       pickupLat: branch.latitude!,
       pickupLng: branch.longitude!,
     );
-    await refreshDeliveryFee();
+    invalidateVoucher();
+    await refreshDeliveryFee(dropoff: dropoff);
   }
 
   void setManualDeliveryFeeUncertain(bool uncertain) {
     if (uncertain) {
+      _fareRequest++;
       state = state.copyWith(
         deliveryFeeUncertain: true,
         deliveryFee: 0,
         estimatedDistanceM: 0,
         isLoadingFare: false,
+        deliveryFeeKnown: false,
       );
       return;
     }
     state = state.copyWith(deliveryFeeUncertain: false);
   }
 
-  Future<void> refreshDeliveryFee({
-    double? dropoffLat,
-    double? dropoffLng,
-    bool hasManualItems = false,
-    bool hasStoreItems = true,
-  }) async {
-    if (hasManualItems && !hasStoreItems) {
-      setManualDeliveryFeeUncertain(true);
+  Future<void> refreshDeliveryFee({required OrderAddressDto? dropoff}) async {
+    if (_initializing) return;
+    final request = ++_fareRequest;
+    if (dropoff == null || !LesbuyDropoff.isValid(dropoff)) {
+      invalidateVoucher();
+      _markFeeUnavailable();
       return;
     }
-    double lat = dropoffLat ?? BookingGeoUtils.defaultLat;
-    double lng = dropoffLng ?? BookingGeoUtils.defaultLng;
-
-    if (dropoffLat == null || dropoffLng == null) {
-      final addressState = _ref.read(addressProvider);
-      final deliveryAddr = addressState.deliveryAddress;
-      if (deliveryAddr != null) {
-        lat = deliveryAddr.latitude;
-        lng = deliveryAddr.longitude;
-      }
-    }
+    final location = (lat: dropoff.lat, lng: dropoff.lng);
+    if (state.quotedDropoff != location) invalidateVoucher();
 
     final rawDistanceM = BookingGeoUtils.distanceMeters(
       lat1: state.pickupLat,
       lng1: state.pickupLng,
-      lat2: lat,
-      lng2: lng,
+      lat2: dropoff.lat,
+      lng2: dropoff.lng,
     );
 
     // Clamp distance to a reasonable delivery radius (500m – 25km)
     final distanceM = rawDistanceM.clamp(500, 25000);
 
-    state = state.copyWith(isLoadingFare: true, estimatedDistanceM: distanceM);
+    state = state.copyWith(
+      isLoadingFare: true,
+      deliveryFeeKnown: false,
+      estimatedDistanceM: distanceM,
+      quotedDropoff: location,
+    );
 
     try {
       final fee = await _orders.getFareEstimateRaw(
@@ -213,9 +233,10 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
         estimatedDistanceM: distanceM,
         pickupLat: state.pickupLat,
         pickupLng: state.pickupLng,
-        dropoffLat: lat,
-        dropoffLng: lng,
+        dropoffLat: dropoff.lat,
+        dropoffLng: dropoff.lng,
       );
+      if (!mounted || request != _fareRequest) return;
       final normalizedFee = _normalizeDeliveryFee(fee);
       if (normalizedFee == null) {
         _markFeeUnavailable();
@@ -232,7 +253,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
         invalidateVoucher();
       }
     } catch (_) {
-      _markFeeUnavailable();
+      if (mounted && request == _fareRequest) _markFeeUnavailable();
     }
   }
 
@@ -254,13 +275,16 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
     state = state.copyWith(
       clearVoucher: true,
       discount: 0,
-      voucherError: 'Your order total changed, so the voucher was removed. Apply it again.',
+      voucherError:
+          'Your order total changed, so the voucher was removed. Apply it again.',
     );
   }
 
   Future<String?> applyVoucher(String code, double orderSubtotal) async {
     final trimmed = code.trim();
     if (trimmed.isEmpty) return 'Enter a voucher code';
+    if (!state.deliveryFeeKnown) return 'Wait for the delivery estimate first.';
+    final request = _fareRequest;
 
     state = state.copyWith(isValidatingVoucher: true, clearVoucherError: true);
 
@@ -272,6 +296,11 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
           serviceId: 4,
         ),
       );
+      if (!mounted) return null;
+      if (request != _fareRequest) {
+        state = state.copyWith(isValidatingVoucher: false);
+        return 'The delivery estimate changed. Apply the voucher again.';
+      }
 
       final data = response.data;
       if (!data.valid) {
@@ -294,6 +323,7 @@ class LesbuyCheckoutNotifier extends StateNotifier<LesbuyCheckoutState> {
       );
       return null;
     } catch (e) {
+      if (!mounted) return null;
       final msg = ApiErrorMapper.message(
         e,
         fallbackEn: 'Could not validate the voucher. Please try again.',

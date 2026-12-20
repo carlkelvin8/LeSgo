@@ -3,6 +3,7 @@ import 'package:lesgo/presentation/widgets/booking/common/order_design.dart';
 import 'package:lesgo/core/utils/money.dart';
 import 'package:lesgo/core/utils/voucher_service_utils.dart';
 import 'package:lesgo/core/utils/lesbuy_pickup_selection.dart';
+import 'package:lesgo/core/utils/lesbuy_dropoff.dart';
 import 'package:lesgo/core/theme/app_colors.dart';
 import 'dart:math' show max;
 
@@ -12,6 +13,7 @@ import 'package:dio/dio.dart';
 import '../../../../../core/constants/routers/booking/booking_routes.dart';
 import '../../../../../core/constants/routers/app_router.dart';
 import '../../../../../core/utils/responsive_utils.dart';
+import '../../../../../core/utils/snackbar_utils.dart';
 import '../../../../../core/di/injection.dart';
 import '../../../../../core/utils/api_error_mapper.dart';
 import '../../../../../core/utils/booking_checkout_payment.dart';
@@ -20,7 +22,6 @@ import '../../../../../core/utils/active_order_limit_guard.dart';
 import '../../../../../core/utils/lesbuy_manual_delivery_utils.dart';
 import '../../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../../data/data_source/dto/order/create_order_request_dto.dart';
-import '../../../../../data/data_source/dto/address/address_dto.dart';
 import '../../../../provider/main/booking/lesbuy/lesbuy_checkout_provider.dart';
 import '../../../../provider/main/booking/lesbuy/manual_order_provider.dart';
 import '../../../../provider/main/booking/lesbuy/store_detail_provider.dart';
@@ -31,21 +32,24 @@ import '../../../../provider/main/address/address_provider.dart';
 import '../../../../widgets/booking/lesbuy/cart/manual_order_section.dart';
 import '../../../../widgets/booking/lesbuy/manual_order/manual_pickup_section.dart';
 import '../../../../widgets/booking/lesbuy/cart/store_order_section.dart';
-import '../../../../widgets/address/delivery_address_picker.dart';
+import '../../../../widgets/booking/lesbuy/lesbuy_dropoff_section.dart';
 import '../../../../widgets/booking/common/store_branch_selector.dart';
 import '../../../../provider/main/lespay/lespay_provider.dart';
 import '../../../../widgets/payment/booking_payment_method_section.dart';
 import '../../../../widgets/widgets.dart';
 
 class StoreCartScreen extends ConsumerStatefulWidget {
-  const StoreCartScreen({super.key});
+  const StoreCartScreen({super.key, this.initialDropoff});
+
+  final LesbuyDropoff? initialDropoff;
 
   @override
   ConsumerState<StoreCartScreen> createState() => _StoreCartScreenState();
 }
 
 class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
-  AddressDto? _selectedAddress;
+  late LesbuyDropoff? _dropoffSelection = widget.initialDropoff;
+  bool _cartReady = false;
   String _paymentMethod = 'cash';
   bool _submitting = false;
 
@@ -53,6 +57,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final userId = ref.read(profileProvider).user?.id;
       if (userId != null) {
         await ref.read(addressProvider.notifier).loadAddresses(userId);
@@ -60,11 +65,12 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
       if (!mounted) return;
 
       final storeState = ref.read(storeDetailProvider);
-      final deliveryAddr = ref.read(addressProvider).deliveryAddress;
       await ref
           .read(lesbuyCheckoutProvider.notifier)
           .initialize(storePartnerId: storeState.partnerStoreId);
-      _syncDeliveryFeeQuote(ref, deliveryAddr);
+      if (!mounted) return;
+      _cartReady = true;
+      _syncDeliveryFeeQuote();
     });
   }
 
@@ -76,12 +82,12 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
       serviceId: BookingServiceIds.lesbuy,
       orderValue: subtotal,
     );
-    if (code == null || !mounted) return;
+    if (code == null || !context.mounted) return;
 
     final error = await ref
         .read(lesbuyCheckoutProvider.notifier)
         .applyVoucher(code, subtotal);
-    if (!mounted) return;
+    if (!context.mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -91,7 +97,14 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
     );
   }
 
-  void _syncDeliveryFeeQuote(WidgetRef ref, AddressDto? deliveryAddr) {
+  OrderAddressDto? _dropoff(AddressState state) => LesbuyDropoff.resolve(
+    selection: _dropoffSelection,
+    addresses: state.addresses,
+    fallback: state.deliveryAddress,
+  );
+
+  void _syncDeliveryFeeQuote() {
+    if (!_cartReady) return;
     final storeState = ref.read(storeDetailProvider);
     final manualState = ref.read(manualOrderProvider);
     final hasStoreItems = storeState.cartItems.isNotEmpty;
@@ -109,61 +122,23 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
 
     ref
         .read(lesbuyCheckoutProvider.notifier)
-        .setManualDeliveryFeeUncertain(false);
-    if (deliveryAddr != null) {
-      ref
-          .read(lesbuyCheckoutProvider.notifier)
-          .refreshDeliveryFee(
-            dropoffLat: deliveryAddr.latitude,
-            dropoffLng: deliveryAddr.longitude,
-            hasManualItems: hasManualItems,
-            hasStoreItems: hasStoreItems,
-          );
-    }
-  }
-
-  void _showAddressSelector(BuildContext context, WidgetRef ref) {
-    showDeliveryAddressPicker(
-      context,
-      onSelected: (sheetContext, address) {
-        setState(() {
-          _selectedAddress = address;
-        });
-        _syncDeliveryFeeQuote(ref, address);
-        Navigator.pop(sheetContext);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Delivery address updated'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      },
-    );
+        .refreshDeliveryFee(dropoff: _dropoff(ref.read(addressProvider)));
   }
 
   @override
   Widget build(BuildContext context) {
-    // Drop the local selection if that saved address was deleted; the build
-    // below then falls back to deliveryAddress or the "add address" prompt.
-    ref.listen<List<AddressDto>>(
-      addressProvider.select((state) => state.addresses),
-      (previous, next) {
-        final selected = _selectedAddress;
-        if (selected != null && !next.any((a) => a.id == selected.id)) {
-          setState(() => _selectedAddress = null);
-          _syncDeliveryFeeQuote(ref, ref.read(addressProvider).deliveryAddress);
-        }
-      },
-    );
+    ref.listen(addressProvider, (previous, next) {
+      final before = previous == null ? null : _dropoff(previous);
+      final after = _dropoff(next);
+      if (before?.lat != after?.lat || before?.lng != after?.lng) {
+        _syncDeliveryFeeQuote();
+      }
+    });
     ref.listen(manualOrderProvider, (previous, next) {
       if (previous?.confirmedItems.length != next.confirmedItems.length) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _syncDeliveryFeeQuote(
-            ref,
-            _selectedAddress ?? ref.read(addressProvider).deliveryAddress,
-          );
+          _syncDeliveryFeeQuote();
         });
       }
     });
@@ -182,43 +157,8 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
     final lesbuyCheckout = ref.watch(lesbuyCheckoutProvider);
     final addressState = ref.watch(addressProvider);
 
-    // Get delivery address - use selected address or saved default
-    final String userAddress;
-    final double dropoffLat;
-    final double dropoffLng;
-    final String contactName;
-    final String? contactPhone;
-
-    if (_selectedAddress != null) {
-      userAddress = _selectedAddress!.addressLine1;
-      dropoffLat = _selectedAddress!.latitude;
-      dropoffLng = _selectedAddress!.longitude;
-      contactName = _selectedAddress!.contactName?.isNotEmpty == true
-          ? _selectedAddress!.contactName!
-          : (profileState.user?.name ?? 'Customer');
-      contactPhone = _selectedAddress!.contactPhone?.isNotEmpty == true
-          ? _selectedAddress!.contactPhone!
-          : profileState.user?.phone;
-    } else if (addressState.deliveryAddress != null) {
-      final addr = addressState.deliveryAddress!;
-      userAddress = addr.addressLine1;
-      dropoffLat = addr.latitude;
-      dropoffLng = addr.longitude;
-      contactName = addr.contactName?.isNotEmpty == true
-          ? addr.contactName!
-          : (profileState.user?.name ?? 'Customer');
-      contactPhone = addr.contactPhone?.isNotEmpty == true
-          ? addr.contactPhone!
-          : profileState.user?.phone;
-    } else {
-      userAddress = profileState.address1.isNotEmpty
-          ? profileState.address1
-          : (profileState.user?.addressLine1 ?? 'No address set');
-      dropoffLat = BookingGeoUtils.defaultLat;
-      dropoffLng = BookingGeoUtils.defaultLng;
-      contactName = profileState.user?.name ?? 'Customer';
-      contactPhone = profileState.user?.phone;
-    }
+    final dropoff = _dropoff(addressState);
+    final hasQuote = lesbuyCheckout.hasQuoteFor(dropoff);
 
     // Calculate totals
     final bool isStoreCartEmpty = storeState.cartItems.isEmpty;
@@ -229,8 +169,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
       hasStoreItems: !isStoreCartEmpty,
       hasManualItems: !isManualOrderEmpty,
     );
-    final deliveryFeeUncertain =
-        manualOnly || lesbuyCheckout.deliveryFeeUncertain;
+    final deliveryFeeUncertain = manualOnly || !hasQuote;
     final deliveryFee = deliveryFeeUncertain
         ? 0.0
         : (isCartEmpty ? 0.0 : lesbuyCheckout.deliveryFee);
@@ -289,10 +228,14 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                     ),
 
                     // Delivery Address
-                    DeliveryAddressSection(
-                      address: userAddress,
-                      onTap: () {
-                        _showAddressSelector(context, ref);
+                    LesbuyDropoffSection(
+                      dropoff: dropoff,
+                      selection: _dropoffSelection,
+                      enabled: !_submitting,
+                      onSelected: (selection) {
+                        if (_submitting) return;
+                        setState(() => _dropoffSelection = selection);
+                        _syncDeliveryFeeQuote();
                       },
                     ),
 
@@ -304,21 +247,14 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                       StoreBranchSelector(
                         branches: lesbuyCheckout.branches,
                         selected: lesbuyCheckout.selectedBranch,
-                        dropoffLat:
-                            ref
-                                .watch(addressProvider)
-                                .deliveryAddress
-                                ?.latitude ??
-                            BookingGeoUtils.defaultLat,
-                        dropoffLng:
-                            ref
-                                .watch(addressProvider)
-                                .deliveryAddress
-                                ?.longitude ??
-                            BookingGeoUtils.defaultLng,
-                        onSelected: (id) => ref
-                            .read(lesbuyCheckoutProvider.notifier)
-                            .selectBranch(id),
+                        dropoffLat: dropoff?.lat ?? BookingGeoUtils.defaultLat,
+                        dropoffLng: dropoff?.lng ?? BookingGeoUtils.defaultLng,
+                        onSelected: (id) {
+                          if (_submitting) return;
+                          ref
+                              .read(lesbuyCheckoutProvider.notifier)
+                              .selectBranch(id, dropoff: dropoff);
+                        },
                       ),
                       SizedBox(height: ResponsiveUtils.spacing(context, 16)),
                     ],
@@ -421,11 +357,20 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                         onRemove: (itemId) {
                           manualOrderNotifier.removeConfirmedItem(itemId);
                         },
-                        onAddMoreItems: () => Navigator.pushNamed(
-                          context,
-                          BookingRoutes.lesbuyManualOrder,
-                          arguments: {'fromCart': true},
-                        ),
+                        onAddMoreItems: () async {
+                          final selection =
+                              await Navigator.pushNamed<LesbuyDropoff>(
+                                context,
+                                BookingRoutes.lesbuyManualOrder,
+                                arguments: {
+                                  'fromCart': true,
+                                  'dropoff': _dropoffSelection,
+                                },
+                              );
+                          if (!context.mounted || selection == null) return;
+                          setState(() => _dropoffSelection = selection);
+                          _syncDeliveryFeeQuote();
+                        },
                       ),
                     ],
 
@@ -433,7 +378,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
 
                     // Voucher (scrolls with the page so small screens keep the items visible)
                     VoucherSection(
-                      enabled: !isCartEmpty && !orderValueUncertain,
+                      enabled: !isCartEmpty && !orderValueUncertain && hasQuote,
                       appliedVoucher: lesbuyCheckout.voucherCode,
                       onApplyTap: () => _showVoucherPicker(context),
                       onRemoveTap: () {
@@ -514,11 +459,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                         );
                         return;
                       }
-                      if (!isCartEmpty &&
-                          !LesbuyManualDeliveryUtils.hasDeliveryLocation(
-                            _selectedAddress ??
-                                ref.read(addressProvider).deliveryAddress,
-                          )) {
+                      if (dropoff == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
@@ -529,7 +470,9 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                         return;
                       }
                       if (!isStoreCartEmpty &&
-                          !ref.read(lesbuyCheckoutProvider).deliveryFeeKnown) {
+                          !ref
+                              .read(lesbuyCheckoutProvider)
+                              .hasQuoteFor(dropoff)) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: const Text(
@@ -537,11 +480,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                             ),
                             action: SnackBarAction(
                               label: 'Retry',
-                              onPressed: () => _syncDeliveryFeeQuote(
-                                ref,
-                                _selectedAddress ??
-                                    ref.read(addressProvider).deliveryAddress,
-                              ),
+                              onPressed: _syncDeliveryFeeQuote,
                             ),
                           ),
                         );
@@ -567,9 +506,11 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                         return;
                       }
                       if (!await NetworkGuard.ensureOnline(context)) return;
+                      if (!context.mounted) return;
                       if (!await ActiveOrderLimitGuard.ensureCanBook(context)) {
                         return;
                       }
+                      if (!context.mounted || _submitting) return;
 
                       // Validate pickup location for manual-only orders
                       final isManualOnly =
@@ -621,9 +562,27 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                         if (!context.mounted) return;
 
                         final orderDataSource = getIt<OrderRemoteDataSource>();
-                        final dropoffAddress = userAddress;
-                        final dropoffContactName = contactName;
-                        final dropoffContactPhone = contactPhone;
+                        final activeDropoff = _dropoff(
+                          ref.read(addressProvider),
+                        );
+                        if (activeDropoff == null ||
+                            activeDropoff.lat != dropoff.lat ||
+                            activeDropoff.lng != dropoff.lng ||
+                            activeDropoff.address != dropoff.address ||
+                            activeDropoff.contactName != dropoff.contactName ||
+                            activeDropoff.contactPhone !=
+                                dropoff.contactPhone ||
+                            (!isStoreCartEmpty &&
+                                !identical(
+                                  lesbuyCheckout,
+                                  ref.read(lesbuyCheckoutProvider),
+                                ))) {
+                          SnackBarUtils.showWarning(
+                            context,
+                            'Your delivery details changed. Review checkout and try again.',
+                          );
+                          return;
+                        }
 
                         // Prepare order items
                         final orderItems = <OrderItemDto>[];
@@ -673,8 +632,8 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                               ? BookingGeoUtils.distanceMeters(
                                   lat1: manualOrderState.pickupLat!,
                                   lng1: manualOrderState.pickupLng!,
-                                  lat2: dropoffLat,
-                                  lng2: dropoffLng,
+                                  lat2: dropoff.lat,
+                                  lng2: dropoff.lng,
                                 )
                               : checkoutQuote.estimatedDistanceM,
                           pickup: LesbuyPickupSelection.select(
@@ -702,12 +661,10 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                                   )
                                 : null,
                           ),
-                          dropoff: OrderAddressDto(
-                            address: dropoffAddress,
-                            lat: dropoffLat,
-                            lng: dropoffLng,
-                            contactName: dropoffContactName,
-                            contactPhone: dropoffContactPhone,
+                          dropoff: LesbuyDropoff.forOrder(
+                            dropoff,
+                            name: profileState.user?.name ?? 'Customer',
+                            phone: profileState.user?.phone,
                           ),
                           notes: 'LesBuy order: ${orderItems.length} items',
                           paymentMethod: _paymentMethod,
@@ -768,6 +725,7 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
 
                         await storeNotifier.clearCart();
                         ref.read(manualOrderProvider.notifier).clearAll();
+                        _dropoffSelection = null;
 
                         if (context.mounted) {
                           final orderId = response.data.id.toString();

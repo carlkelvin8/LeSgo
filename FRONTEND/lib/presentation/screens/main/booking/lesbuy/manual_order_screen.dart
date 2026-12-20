@@ -1,6 +1,6 @@
 import 'package:lesgo/presentation/provider/main/documents/cod_eligibility_provider.dart';
 import 'package:lesgo/presentation/widgets/booking/common/order_design.dart';
-import 'package:lesgo/core/utils/money.dart';
+import 'package:lesgo/core/utils/lesbuy_dropoff.dart';
 import '../../../../provider/main/booking/lesbuy/store_detail_provider.dart';
 import 'package:lesgo/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -18,19 +18,23 @@ import '../../../../../core/utils/lesbuy_manual_delivery_utils.dart';
 import '../../../../../core/di/injection.dart';
 import '../../../../../data/data_source/order_remote_datasource.dart';
 import '../../../../../data/data_source/dto/order/create_order_request_dto.dart';
-import '../../../../provider/main/booking/lesbuy/lesbuy_checkout_provider.dart';
 import '../../../../provider/main/booking/lesbuy/manual_order_provider.dart';
 import '../../../../provider/main/profile/profile_provider.dart';
 import '../../../../provider/main/address/address_provider.dart';
 import '../../../../widgets/payment/booking_payment_method_section.dart';
-import '../../../../widgets/address/address_selector_widget.dart';
+import '../../../../widgets/booking/lesbuy/lesbuy_dropoff_section.dart';
 import '../../../../widgets/widgets.dart';
 import '../../../../widgets/booking/lesbuy/manual_order/manual_pickup_section.dart';
 
 class ManualOrderScreen extends ConsumerStatefulWidget {
   final bool fromCart;
+  final LesbuyDropoff? initialDropoff;
 
-  const ManualOrderScreen({super.key, this.fromCart = false});
+  const ManualOrderScreen({
+    super.key,
+    this.fromCart = false,
+    this.initialDropoff,
+  });
 
   @override
   ConsumerState<ManualOrderScreen> createState() => _ManualOrderScreenState();
@@ -39,23 +43,23 @@ class ManualOrderScreen extends ConsumerStatefulWidget {
 class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
   String _paymentMethod = 'cash';
   bool _submitting = false;
+  late LesbuyDropoff? _dropoffSelection = widget.initialDropoff;
+
+  OrderAddressDto? _dropoff(AddressState state) => LesbuyDropoff.resolve(
+    selection: _dropoffSelection,
+    addresses: state.addresses,
+    fallback: state.deliveryAddress,
+  );
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final userId = ref.read(profileProvider).user?.id;
       if (userId != null) {
         await ref.read(addressProvider.notifier).loadAddresses(userId);
       }
-      if (!mounted) return;
-
-      await ref
-          .read(lesbuyCheckoutProvider.notifier)
-          .initialize(storePartnerId: null);
-      ref
-          .read(lesbuyCheckoutProvider.notifier)
-          .setManualDeliveryFeeUncertain(true);
     });
   }
 
@@ -70,8 +74,7 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
       );
       return;
     }
-    final deliveryAddr = ref.read(addressProvider).deliveryAddress;
-    if (!LesbuyManualDeliveryUtils.hasDeliveryLocation(deliveryAddr)) {
+    if (_dropoff(ref.read(addressProvider)) == null) {
       SnackBarUtils.showError(
         context,
         LesbuyManualDeliveryUtils.missingDeliveryMessage,
@@ -92,6 +95,7 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
     }
     if (!await NetworkGuard.ensureOnline(context) || !context.mounted) return;
     if (!await ActiveOrderLimitGuard.ensureCanBook(context)) return;
+    if (!context.mounted || _submitting) return;
 
     setState(() => _submitting = true);
 
@@ -104,14 +108,19 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
       )) {
         return;
       }
+      if (!context.mounted) return;
+      final dropoff = _dropoff(ref.read(addressProvider));
+      if (dropoff == null) {
+        SnackBarUtils.showError(
+          context,
+          LesbuyManualDeliveryUtils.missingDeliveryMessage,
+        );
+        return;
+      }
 
       final orderDataSource = getIt<OrderRemoteDataSource>();
       final profileState = ref.read(profileProvider);
       final user = profileState.user;
-
-      final dropoffLat = deliveryAddr!.latitude;
-      final dropoffLng = deliveryAddr.longitude;
-      final dropoffAddress = deliveryAddr.addressLine1;
 
       const deliveryFee = 0.0;
       const total = 0.0;
@@ -134,23 +143,20 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
         estimatedDistanceM: BookingGeoUtils.distanceMeters(
           lat1: manualOrderState.pickupLat!,
           lng1: manualOrderState.pickupLng!,
-          lat2: dropoffLat,
-          lng2: dropoffLng,
+          lat2: dropoff.lat,
+          lng2: dropoff.lng,
         ),
         pickup: OrderAddressDto(
           address: manualOrderState.pickupLocationName!,
           lat: manualOrderState.pickupLat!,
           lng: manualOrderState.pickupLng!,
         ),
-        dropoff: OrderAddressDto(
-          address: dropoffAddress,
-          lat: dropoffLat,
-          lng: dropoffLng,
-          contactName:
-              deliveryAddr.contactName ??
+        dropoff: LesbuyDropoff.forOrder(
+          dropoff,
+          name:
               user?.name ??
               (profileState.name.isNotEmpty ? profileState.name : 'Customer'),
-          contactPhone: deliveryAddr.contactPhone ?? user?.phone,
+          phone: user?.phone,
         ),
         notes: 'Manual LesBuy order: ${orderItems.length} items',
         paymentMethod: _paymentMethod,
@@ -241,9 +247,8 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
   Widget build(BuildContext context) {
     final manualOrderState = ref.watch(manualOrderProvider);
     final manualOrderNotifier = ref.read(manualOrderProvider.notifier);
-    final lesbuyCheckout = ref.watch(lesbuyCheckoutProvider);
     final bool isEmpty = manualOrderState.items.isEmpty;
-    final deliveryFeeUncertain = lesbuyCheckout.deliveryFeeUncertain;
+    final dropoff = _dropoff(ref.watch(addressProvider));
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -461,20 +466,14 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
                         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
                         const ManualPickupSection(),
                         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16),
-                          child: AddressSelectorWidget(
-                            title: 'Delivery address',
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 32,
-                            vertical: 8,
-                          ),
-                          child: Text(
-                            'Your delivery address is the rider’s drop-off point.',
-                          ),
+                        LesbuyDropoffSection(
+                          dropoff: dropoff,
+                          selection: _dropoffSelection,
+                          enabled: !_submitting,
+                          onSelected: (selection) {
+                            if (_submitting) return;
+                            setState(() => _dropoffSelection = selection);
+                          },
                         ),
                         SizedBox(height: ResponsiveUtils.spacing(context, 16)),
                         BookingPaymentMethodSection(
@@ -497,9 +496,7 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                deliveryFeeUncertain
-                                    ? 'Delivery fee: TBD'
-                                    : 'Estimated delivery fee: ${Money.format(lesbuyCheckout.deliveryFee)}',
+                                'Delivery fee: TBD',
                                 style: TextStyle(
                                   fontFamily: 'TT Fors',
                                   fontSize: ResponsiveUtils.fontSize(
@@ -513,7 +510,7 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
                                   ),
                                 ),
                               ),
-                              if (deliveryFeeUncertain) ...[
+                              ...[
                                 SizedBox(
                                   height: ResponsiveUtils.spacing(context, 4),
                                 ),
@@ -587,11 +584,12 @@ class _ManualOrderScreenState extends ConsumerState<ManualOrderScreen> {
                                     'Added ${manualOrderState.totalItems} items to checkout!',
                                   );
                                   if (widget.fromCart) {
-                                    Navigator.pop(context);
+                                    Navigator.pop(context, _dropoffSelection);
                                   } else {
                                     Navigator.pushReplacementNamed(
                                       context,
                                       BookingRoutes.lesbuyCart,
+                                      arguments: _dropoffSelection,
                                     );
                                   }
                                 },
