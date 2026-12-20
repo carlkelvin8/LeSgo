@@ -91,6 +91,10 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   int _pickupSeq = 0;
   int _destinationSeq = 0;
 
+  /// Bumped whenever the customer puts the pin somewhere, so a slow GPS result
+  /// cannot move it away again.
+  int _pinSeq = 0;
+
   void reset() {
     _routeSeq++;
     _pickupSeq++;
@@ -111,6 +115,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   }
 
   Future<void> getCurrentLocation() async {
+    final request = _startGpsRequest();
     state = state.copyWith(isLoading: true, error: null);
 
     try {
@@ -149,45 +154,49 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
         '🔍 LesgoLocation: Got current location: $location, fetching address...',
       );
 
-      final address = await _getAddressFromLocation(location);
-      print('🔍 LesgoLocation: Address fetched: ${address?.toString()}');
-
-      state = state.copyWith(
-        currentLocation: location,
-        selectedLocation: location,
-        pickupLocation: location,
-        pickupAddress: address,
-        address: address,
-        isLoading: false,
-        routePolylines: {},
-        clearDistance: true,
-        isLoadingRoute: false,
-      );
-      _routeSeq++;
+      await _applyCurrentLocation(location, request);
 
       // DON'T fetch route here - only fetch when user confirms location
     } catch (e) {
       print('⚠️ LesgoLocation: Error getting location, using default: $e');
       // Use default location (Claveria, Cagayan)
       final defaultLocation = BookingGeoUtils.defaultLatLng;
-      final address = await _getAddressFromLocation(defaultLocation);
-
-      state = state.copyWith(
-        currentLocation: defaultLocation,
-        selectedLocation: defaultLocation,
-        pickupLocation: defaultLocation,
-        pickupAddress: address,
-        address: address,
-        isLoading: false,
-        routePolylines: {},
-        clearDistance: true,
-        isLoadingRoute: false,
-        error: null, // Clear error to allow user to continue
-      );
+      await _applyCurrentLocation(defaultLocation, request);
     }
   }
 
+  ({int pickup, int destination, int pin}) _startGpsRequest() =>
+      (pickup: ++_pickupSeq, destination: _destinationSeq, pin: _pinSeq);
+
+  /// Uses [location] as the pickup, unless a newer pickup replaced [request].
+  /// The pin only follows if the customer has not placed it in the meantime:
+  /// confirming would otherwise book the GPS position as the drop-off.
+  Future<void> _applyCurrentLocation(
+    LatLng location,
+    ({int pickup, int destination, int pin}) request,
+  ) async {
+    if (!mounted || request.pickup != _pickupSeq) return;
+    final address = await _getAddressFromLocation(location);
+    if (!mounted || request.pickup != _pickupSeq) return;
+
+    final pinIsFree = request.pin == _pinSeq;
+    _routeSeq++;
+    state = state.copyWith(
+      currentLocation: location,
+      selectedLocation: pinIsFree ? location : null,
+      pickupLocation: location,
+      pickupAddress: address,
+      address: pinIsFree ? address : null,
+      // A drop-off chosen meanwhile ends its own loading.
+      isLoading: request.destination == _destinationSeq ? false : null,
+      routePolylines: {},
+      clearDistance: true,
+      isLoadingRoute: false,
+    );
+  }
+
   Future<void> updateSelectedLocation(LatLng location) async {
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
 
     final address = await _getAddressFromLocation(location);
@@ -197,6 +206,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   Future<void> updatePickup(LatLng location) async {
     print('🔍 LesgoLocation: updatePickup called with: $location');
     final seq = ++_pickupSeq;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     final address = await _getAddressFromLocation(location);
     print('🔍 LesgoLocation: Pickup address fetched: ${address?.toString()}');
@@ -223,6 +233,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   Future<void> updateDestination(LatLng location) async {
     print('🔍 LesgoLocation: updateDestination called with: $location');
     final seq = ++_destinationSeq;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     print('🔍 LesgoLocation: Fetching address for destination...');
     final address = await _getAddressFromLocation(location);
@@ -259,6 +270,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
       '🔍 LesgoLocation: updateDestinationWithAddress called with: $location, $formattedAddress',
     );
     final seq = ++_destinationSeq;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     var address = LocationAddress.fromPlace(
       formattedAddress: formattedAddress,
@@ -303,6 +315,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
     Map<String, String>? addressComponents,
   ) async {
     final seq = ++_pickupSeq;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     var address = LocationAddress.fromPlace(
       formattedAddress: formattedAddress,
@@ -340,6 +353,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
   }
 
   void setSelectedLocation(LatLng location) {
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location);
   }
 

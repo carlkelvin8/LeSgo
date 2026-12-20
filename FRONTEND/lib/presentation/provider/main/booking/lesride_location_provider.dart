@@ -85,6 +85,10 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
   int _destinationRequestId = 0;
   int _routeRequestId = 0;
 
+  /// Bumped whenever the customer puts the pin somewhere, so a slow GPS result
+  /// cannot move it away again.
+  int _pinSeq = 0;
+
   LesrideLocationNotifier() : super(LesrideLocationState());
 
   @override
@@ -114,6 +118,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
   }
 
   Future<void> getCurrentLocation() async {
+    final request = _startGpsRequest();
     state = state.copyWith(isLoading: true, error: null);
 
     try {
@@ -166,43 +171,49 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
 
       print('✅ Lesride: Detected Philippines location: $location');
 
-      final address = await _getAddressFromLocation(location);
-
-      state = state.copyWith(
-        currentLocation: location,
-        selectedLocation: location,
-        pickupLocation: location,
-        pickupAddress: address,
-        address: address,
-        routePolylines: {},
-        clearRouteMetrics: true,
-        isLoadingRoute: false,
-        isLoading: false,
-      );
+      await _applyCurrentLocation(location, request);
 
       // DON'T fetch route here - only fetch when user confirms location
     } catch (e) {
       print('⚠️ Lesride: Error getting location, using Manila default: $e');
       // Use default location (Manila, Philippines) - more central location
       final defaultLocation = BookingGeoUtils.defaultLatLng;
-      final address = await _getAddressFromLocation(defaultLocation);
-
-      state = state.copyWith(
-        currentLocation: defaultLocation,
-        selectedLocation: defaultLocation,
-        pickupLocation: defaultLocation,
-        pickupAddress: address,
-        address: address,
-        routePolylines: {},
-        clearRouteMetrics: true,
-        isLoadingRoute: false,
-        isLoading: false,
-        error: null, // Clear error to allow user to continue
-      );
+      await _applyCurrentLocation(defaultLocation, request);
     }
   }
 
+  ({int pickup, int destination, int pin}) _startGpsRequest() =>
+      (pickup: ++_pickupRequestId, destination: _destinationRequestId, pin: _pinSeq);
+
+  /// Uses [location] as the pickup, unless a newer pickup replaced [request].
+  /// The pin only follows if the customer has not placed it in the meantime:
+  /// confirming would otherwise book the GPS position as the drop-off.
+  Future<void> _applyCurrentLocation(
+    LatLng location,
+    ({int pickup, int destination, int pin}) request,
+  ) async {
+    if (!mounted || request.pickup != _pickupRequestId) return;
+    final address = await _getAddressFromLocation(location);
+    if (!mounted || request.pickup != _pickupRequestId) return;
+
+    final pinIsFree = request.pin == _pinSeq;
+    _routeRequestId++;
+    state = state.copyWith(
+      currentLocation: location,
+      selectedLocation: pinIsFree ? location : null,
+      pickupLocation: location,
+      pickupAddress: address,
+      address: pinIsFree ? address : null,
+      // A drop-off chosen meanwhile ends its own loading.
+      isLoading: request.destination == _destinationRequestId ? false : null,
+      routePolylines: {},
+      clearRouteMetrics: true,
+      isLoadingRoute: false,
+    );
+  }
+
   Future<void> updateSelectedLocation(LatLng location) async {
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
 
     final address = await _getAddressFromLocation(location);
@@ -212,6 +223,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
   Future<void> updatePickup(LatLng location) async {
     final requestId = ++_pickupRequestId;
     _routeRequestId++;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     final address = await _getAddressFromLocation(location);
     if (requestId != _pickupRequestId) return;
@@ -240,6 +252,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
     final requestId = ++_destinationRequestId;
     _routeRequestId++;
 
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     final address = await _getAddressFromLocation(location);
     if (requestId != _destinationRequestId) return;
@@ -271,6 +284,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
     final requestId = ++_destinationRequestId;
     _routeRequestId++;
 
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     var address = LocationAddress.fromPlace(
       formattedAddress: formattedAddress,
@@ -314,6 +328,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
   ) async {
     final requestId = ++_pickupRequestId;
     _routeRequestId++;
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location, isLoading: true);
     var address = LocationAddress.fromPlace(
       formattedAddress: formattedAddress,
@@ -347,6 +362,7 @@ class LesrideLocationNotifier extends StateNotifier<LesrideLocationState> {
   }
 
   void setSelectedLocation(LatLng location) {
+    _pinSeq++;
     state = state.copyWith(selectedLocation: location);
   }
 
