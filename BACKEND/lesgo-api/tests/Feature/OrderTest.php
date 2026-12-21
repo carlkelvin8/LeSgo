@@ -133,6 +133,29 @@ class OrderTest extends TestCase
         $this->assertSame(500.0, (float) $order->meta['delivery_fee']);
     }
 
+    public function test_quote_matches_the_order_charge_up_to_the_30_km_limit(): void
+    {
+        Queue::fake();
+        $service = Service::factory()->create([
+            'code' => 'LESGO', 'base_fare' => 49, 'per_km_rate' => 10, 'minimum_fare' => 49,
+        ]);
+        $this->actingAsRole('customer');
+
+        foreach ([25000 => 269.0, 28000 => 299.0, 30000 => 319.0] as $distanceM => $fare) {
+            $payload = ['estimated_distance_m' => $distanceM] + $this->makeOrderPayload($service->id);
+
+            $quote = $this->postJson('/api/v1/orders/estimate', $payload)->assertOk();
+            $order = $this->postJson('/api/v1/orders', $payload)->assertCreated();
+
+            $this->assertSame($fare, (float) $quote->json('data.estimated_fare'), "Quote at {$distanceM} m");
+            $this->assertSame($distanceM, (int) $quote->json('data.distance_m'));
+            $this->assertSame($fare, (float) Order::findOrFail($order->json('data.id'))->estimated_fare);
+        }
+
+        $tooFar = ['estimated_distance_m' => 30001] + $this->makeOrderPayload($service->id);
+        $this->postJson('/api/v1/orders/estimate', $tooFar)->assertStatus(422);
+    }
+
     public function test_client_order_totals_cannot_override_server_payable_amount(): void
     {
         Queue::fake();
