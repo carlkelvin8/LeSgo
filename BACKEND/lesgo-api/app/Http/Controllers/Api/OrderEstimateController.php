@@ -72,10 +72,9 @@ class OrderEstimateController extends Controller
             return $this->error('The delivery address is too far. Deliveries are limited to 30 km from the pickup.', 422);
         }
 
-        // Preserve existing service limits while allowing LesRide to match the
-        // order endpoint's documented 30 km limit.
-        $maximumDistanceM = $serviceCode === 'LESRIDE' ? 30000 : 25000;
-        $distanceM = max(500, min($distanceM, $maximumDistanceM));
+        // Longer trips were refused above. Do not cap the rest: an order charges
+        // the full distance, so a capped quote would show a lower fare.
+        $distanceM = max(500, $distanceM);
 
         if (! $service->is_active) {
             return $this->error('This service is currently unavailable.', 422);
