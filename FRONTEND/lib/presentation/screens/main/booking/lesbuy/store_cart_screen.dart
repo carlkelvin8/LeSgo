@@ -386,16 +386,19 @@ class _StoreCartScreenState extends ConsumerState<StoreCartScreen> {
                           manualOrderNotifier.removeConfirmedItem(itemId);
                         },
                         onAddMoreItems: () async {
-                          final selection =
-                              await Navigator.pushNamed<LesbuyDropoff>(
-                                context,
-                                BookingRoutes.lesbuyManualOrder,
-                                arguments: {
-                                  'fromCart': true,
-                                  'dropoff': _dropoffSelection,
-                                },
-                              );
-                          if (!context.mounted || selection == null) return;
+                          // Untyped: the router builds Route<dynamic>, and
+                          // stable Flutter rejects it for a typed pushNamed.
+                          final selection = await Navigator.pushNamed(
+                            context,
+                            BookingRoutes.lesbuyManualOrder,
+                            arguments: {
+                              'fromCart': true,
+                              'dropoff': _dropoffSelection,
+                            },
+                          );
+                          if (!context.mounted || selection is! LesbuyDropoff) {
+                            return;
+                          }
                           setState(() => _dropoffSelection = selection);
                           _syncDeliveryFeeQuote();
                         },
