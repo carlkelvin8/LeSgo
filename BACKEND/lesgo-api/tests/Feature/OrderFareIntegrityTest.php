@@ -205,4 +205,41 @@ class OrderFareIntegrityTest extends TestCase
         $this->assertNull($order->actual_fare);
         $this->assertNull($order->actual_distance_m);
     }
+
+    public function test_a_distance_reported_before_the_pickup_is_refused(): void
+    {
+        [$rider, $profile] = $this->rider();
+        foreach (['accepted', 'driver_arrived_at_pickup', 'in_progress'] as $status) {
+            $order = $this->paidOrder($profile, ['status' => $status]);
+
+            $this->actingAs($rider, 'sanctum')
+                ->patchJson("/api/v1/orders/{$order->id}/status", ['actual_distance_m' => 1])
+                ->assertStatus(409);
+
+            $this->assertNull($order->fresh()->actual_fare);
+            $order->update(['status' => 'cancelled']);
+        }
+    }
+
+    public function test_the_next_rider_gets_the_quoted_fare_whatever_was_reported_before(): void
+    {
+        [$first, $profile] = $this->rider();
+        [$second] = $this->rider();
+        // Repriced for the first rider's trip, for example by an admin.
+        $order = $this->paidOrder($profile, [
+            'status' => 'accepted', 'payment_method' => 'cash', 'payment_status' => 'pending',
+            'actual_fare' => 40, 'actual_distance_m' => 1111,
+        ]);
+        $url = "/api/v1/orders/{$order->id}/status";
+
+        $this->actingAs($first, 'sanctum')->patchJson($url, ['status' => 'cancelled'])->assertOk();
+        $this->assertNull($order->fresh()->actual_fare);
+        $this->assertNull($order->fresh()->actual_distance_m);
+
+        $this->actingAs($second, 'sanctum');
+        foreach (['accepted', 'picked_up', 'completed'] as $status) {
+            $this->patchJson($url, ['status' => $status])->assertOk();
+        }
+        $this->assertSame('48.72', $order->fresh()->driver_share);
+    }
 }

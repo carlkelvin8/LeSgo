@@ -46,6 +46,8 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
                         ->whereNot(fn ($query) => $query->unclaimedSince($backlogCutoff))
                         ->lockForUpdate()
                         ->get()
+                        // Reopened by an admin after the payout: refunding it would pay twice.
+                        ->reject(fn (Order $order) => $order->hasSettledPayouts())
                         ->map(function (Order $order) {
                             // This branch contains paid cash/wallet orders that
                             // were eligible for driver dispatch. Run the same

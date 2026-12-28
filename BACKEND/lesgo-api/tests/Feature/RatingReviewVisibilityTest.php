@@ -102,4 +102,56 @@ class RatingReviewVisibilityTest extends TestCase
 
         $this->assertSame($new->id, $ranked->first()->id);
     }
+
+    public function test_changing_an_approved_review_sends_it_back_for_approval(): void
+    {
+        $rider = DriverProfile::factory()->create(['rating' => 4.0]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->review(['overall_rating' => 5], ['driver_id' => $rider->id]);
+        $review = $this->review(
+            ['overall_rating' => 3, 'moderated_at' => now(), 'moderated_by' => $admin->id],
+            ['driver_id' => $rider->id],
+        );
+
+        $this->actingAs($review->user, 'sanctum')
+            ->putJson("/api/v1/reviews/{$review->id}", ['review_comment' => 'Changed after approval'])
+            ->assertOk()->assertJsonPath('data.status', 'pending');
+
+        $review->refresh();
+        $this->assertNull($review->moderated_at);
+        $this->assertNull($review->moderated_by);
+        $this->assertSame(5.0, (float) $rider->fresh()->rating);
+        $this->actingAs(User::factory()->create(), 'sanctum')
+            ->getJson("/api/v1/reviews/{$review->id}")->assertForbidden();
+    }
+
+    public function test_a_review_waiting_for_approval_can_still_be_corrected(): void
+    {
+        $rider = DriverProfile::factory()->create(['rating' => 4.7]);
+        $review = $this->review(['status' => 'pending'], ['driver_id' => $rider->id]);
+
+        $this->actingAs($review->user, 'sanctum')
+            ->putJson("/api/v1/reviews/{$review->id}", ['overall_rating' => 1])->assertOk();
+
+        $this->assertSame('pending', $review->fresh()->status);
+        $this->assertSame(4.7, (float) $rider->fresh()->rating);
+    }
+
+    public function test_saving_a_review_unchanged_keeps_its_approval(): void
+    {
+        $review = $this->review(['review_comment' => 'Good', 'overall_rating' => 4]);
+
+        $this->actingAs($review->user, 'sanctum')
+            ->putJson("/api/v1/reviews/{$review->id}", ['overall_rating' => 4, 'review_comment' => 'Good'])->assertOk();
+
+        $this->assertSame('approved', $review->fresh()->status);
+    }
+
+    public function test_a_rejected_review_cannot_be_changed(): void
+    {
+        $review = $this->review(['status' => 'rejected']);
+
+        $this->actingAs($review->user, 'sanctum')
+            ->putJson("/api/v1/reviews/{$review->id}", ['review_comment' => 'Again'])->assertForbidden();
+    }
 }

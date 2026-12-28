@@ -42,6 +42,14 @@ use Illuminate\Support\Facades\DB;
 
 class OrderController extends Controller
 {
+    /** Order details a customer may set when booking; the rest of meta is written by the server. */
+    private const BOOKING_META_KEYS = [
+        'special_instructions', 'manual_assignment',
+        'restaurant_name', 'restaurants', 'order_type',
+        'items', 'vehicle_type', 'passenger_name', 'distance_km',
+        'duration_seconds', 'item_description', 'item_weight',
+    ];
+
     private const STATUS_RESPONSE_RELATIONS = [
         'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
         'partner:id,name',
@@ -369,13 +377,7 @@ class OrderController extends Controller
         $itemSubtotal = round($itemSubtotal, 2);
 
         $distanceKm = $data['estimated_distance_m'] / 1000;
-        $allowedMetaKeys = [
-            'special_instructions', 'manual_assignment',
-            'restaurant_name', 'restaurants', 'order_type',
-            'items', 'vehicle_type', 'passenger_name', 'distance_km',
-            'duration_seconds', 'item_description', 'item_weight',
-        ];
-        $meta = array_intersect_key($request->input('meta') ?? [], array_flip($allowedMetaKeys));
+        $meta = array_intersect_key($request->input('meta') ?? [], array_flip(self::BOOKING_META_KEYS));
         if ($serviceCode === 'LESRIDE') {
             $meta['vehicle_type'] = 'tricycle';
             $meta['passenger_name'] = $data['passenger_name'] ?? $user->name;
@@ -698,9 +700,9 @@ class OrderController extends Controller
             }
         }
 
-        $reorderMeta = array_merge($order->meta ?? [], [
-            'reordered_from_order_id' => $order->id,
-        ]);
+        // Only the booking details: the old order's payouts and rider records are not this order's.
+        $reorderMeta = array_intersect_key($order->meta ?? [], array_flip(self::BOOKING_META_KEYS));
+        $reorderMeta['reordered_from_order_id'] = $order->id;
         if ($branch) {
             $reorderMeta['branch'] = $branch->toOrderSnapshot();
         }
@@ -1006,6 +1008,12 @@ class OrderController extends Controller
 
             if (! $this->isStatusChangeAllowed($user, $order, $newStatus)) {
                 return $this->error('Status change not allowed for your role or current order state.', 403);
+            }
+
+            // An admin reopened it after it was completed. Cancelling or leaving it now would return
+            // money that already went to the store, the rider or LeSgo.
+            if ($newStatus === 'cancelled' && ! $user->isAdmin() && $order->completed_at !== null) {
+                return $this->error('This order was already completed and paid out, so it cannot be cancelled. Please contact support.', 409);
             }
 
             if ($newStatus === 'picked_up' && $user->isDriver() && $order->partner_id && ! $order->ready_for_pickup_at) {
@@ -1367,14 +1375,10 @@ class OrderController extends Controller
     /** Stays true if the order is reopened, because the money is not taken back then. */
     private function isPaidOut(Order $order): bool
     {
-        $meta = is_array($order->meta) ? $order->meta : [];
         $riderCollectedCash = in_array(strtolower((string) ($order->payment_method ?? 'cash')), ['cash', 'cod'], true)
             && strtolower((string) $order->payment_status) === 'paid';
 
-        return $riderCollectedCash
-            || ! empty($meta['merchant_settled'])
-            || ! empty($meta['driver_settled'])
-            || ! empty($meta['driver_hold_adjusted']);
+        return $riderCollectedCash || $order->hasSettledPayouts();
     }
 
     private function recordAdminStatusChange(Order $order, User $admin, string $previousStatus): void
@@ -1647,6 +1651,9 @@ class OrderController extends Controller
             }
             if (in_array(strtolower((string) $order->status), Order::TERMINAL_STATUSES, true)) {
                 return $this->error('This order is already finished.', 409);
+            }
+            if (strtolower((string) $order->status) !== 'picked_up') {
+                return $this->error('Pick up the order before reporting the distance.', 409);
             }
         }
 

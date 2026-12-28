@@ -8,6 +8,7 @@ use App\Models\RatingReview;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class RatingReviewController extends Controller
 {
@@ -257,11 +258,31 @@ class RatingReviewController extends Controller
             'is_anonymous' => 'nullable|boolean',
         ]);
 
-        $review->update($validated);
+        $review = DB::transaction(function () use ($review, $validated) {
+            // An admin may be approving or rejecting it right now.
+            $review = RatingReview::whereKey($review->id)->lockForUpdate()->firstOrFail();
+            if (! $review->canBeEdited()) {
+                return null;
+            }
 
-        // Update driver rating if driver rating changed
-        if ($review->driver_id && isset($validated['overall_rating'])) {
-            $this->updateDriverRating($review->driver_id);
+            $review->fill($validated);
+            if (! $review->isDirty()) {
+                return $review;
+            }
+
+            // What an admin approved is not what others would read now.
+            $wasCounted = $review->status === 'approved';
+            $review->fill(['status' => 'pending', 'moderated_at' => null, 'moderated_by' => null])->save();
+
+            if ($wasCounted && $review->driver_id) {
+                $this->updateDriverRating($review->driver_id);
+            }
+
+            return $review;
+        });
+
+        if (! $review) {
+            return $this->error('This review can no longer be edited.', 403);
         }
 
         $review->load([

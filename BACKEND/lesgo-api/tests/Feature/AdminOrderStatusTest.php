@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\OrderStatusUpdated;
+use App\Jobs\AutoCancelStaleOrdersJob;
 use App\Jobs\ProcessCancelledGatewayRefundJob;
 use App\Models\DriverProfile;
 use App\Models\Order;
@@ -13,7 +14,9 @@ use App\Models\PaymentRefund;
 use App\Models\Service;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Services\OrderCancellationService;
 use App\Services\OrderDriverWalletService;
+use App\Services\RegistrationFeeService;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -104,6 +107,73 @@ class AdminOrderStatusTest extends TestCase
         $this->assertSame(500.0 - self::HOLD + self::FARE, $this->balance($order->driverProfile->user));
     }
 
+    public function test_nobody_can_cancel_a_reopened_order_that_was_paid_out(): void
+    {
+        $order = $this->paidOutOrder();
+        $this->setStatus($order, 'driver_arrived_at_pickup')->assertOk();
+        $paid = 500.0 - self::HOLD + self::FARE;
+
+        $this->assertNeitherCustomerNorRiderCanCancel($order);
+
+        $this->assertSame('driver_arrived_at_pickup', $order->fresh()->status);
+        $this->assertSame($order->driver_id, $order->fresh()->driver_id);
+        $this->assertSame(0.0, $this->balance($order->customer));
+        $this->assertSame($paid, $this->balance($order->driverProfile->user));
+    }
+
+    public function test_a_reopened_cash_order_does_not_give_the_rider_the_commission_back(): void
+    {
+        $order = $this->heldOrder(['status' => 'picked_up', 'proof_images' => ['orders/proof.jpg']]);
+        $this->setStatus($order, 'completed')->assertOk();
+        $this->setStatus($order, 'driver_arrived_at_pickup')->assertOk();
+
+        $this->assertNeitherCustomerNorRiderCanCancel($order);
+
+        $this->assertSame(500.0 - self::HOLD, $this->balance($order->driverProfile->user));
+    }
+
+    public function test_a_reopened_order_is_not_taken_from_its_rider_automatically(): void
+    {
+        $order = $this->paidOutOrder();
+        // The state an admin leaves behind when the order is set back to accepted.
+        Order::whereKey($order->id)->update(['status' => 'accepted', 'accepted_at' => now()->subHour()]);
+        $before = $this->balance($order->driverProfile->user);
+
+        $this->artisan('orders:reassign-stale')->assertSuccessful();
+
+        $this->assertSame($order->driver_id, $order->fresh()->driver_id);
+        $this->assertSame($before, $this->balance($order->driverProfile->user));
+    }
+
+    public function test_the_automatic_cancellation_leaves_paid_out_orders_alone_and_goes_on(): void
+    {
+        $paidOut = Order::factory()->create(['status' => 'pending', 'driver_id' => null, 'payment_method' => 'wallet',
+            'payment_status' => 'paid', 'meta' => ['merchant_settled' => true], 'completed_at' => now()->subHour(),
+            'created_at' => now()->subHour()]);
+        $this->payment($paidOut, 'wallet');
+        Wallet::updateOrCreate(['user_id' => $paidOut->customer_id], ['balance' => 0]);
+        $waiting = Order::factory()->create(['status' => 'pending', 'driver_id' => null, 'payment_method' => 'cash',
+            'payment_status' => 'pending', 'created_at' => now()->subHour()]);
+
+        (new AutoCancelStaleOrdersJob)->handle();
+
+        $this->assertSame('pending', $paidOut->fresh()->status);
+        $this->assertSame(0.0, $this->balance($paidOut->customer));
+        $this->assertSame('cancelled', $waiting->fresh()->status);
+    }
+
+    public function test_the_refund_itself_refuses_a_paid_out_order(): void
+    {
+        $order = $this->paidOutOrder()->fresh();
+
+        try {
+            OrderCancellationService::process($order);
+            $this->fail('A paid out order was refunded.');
+        } catch (\RuntimeException) {
+            $this->assertSame(0.0, $this->balance($order->customer));
+        }
+    }
+
     public function test_a_cash_order_the_rider_was_paid_for_cannot_be_cancelled(): void
     {
         $order = $this->heldOrder(['status' => 'picked_up', 'proof_images' => ['orders/proof.jpg']]);
@@ -169,6 +239,20 @@ class AdminOrderStatusTest extends TestCase
         $this->setStatus($order, 'pending')->assertConflict();
 
         $this->assertSame(0, OrderTrackingEvent::where('order_id', $order->id)->count());
+    }
+
+    private function assertNeitherCustomerNorRiderCanCancel(Order $order): void
+    {
+        $rider = $order->driverProfile->user;
+        RegistrationFeeService::ensurePaymentRecord($rider)->update([
+            'payment_status' => 'waived', 'waived_at' => now(), 'application_status' => 'approved', 'is_active' => true,
+        ]);
+
+        foreach ([$order->customer, $rider] as $user) {
+            $this->actingAs($user->fresh(), 'sanctum')
+                ->patchJson("/api/v1/orders/{$order->id}/status", ['status' => 'cancelled'])
+                ->assertConflict();
+        }
     }
 
     private function setStatus(Order $order, string $status, string $reason = 'Admin decision'): TestResponse

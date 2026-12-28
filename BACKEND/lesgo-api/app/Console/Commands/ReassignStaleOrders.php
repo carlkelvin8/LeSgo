@@ -45,6 +45,8 @@ class ReassignStaleOrders extends Command
             ->where('accepted_at', '<', $cutoff)
             ->where('accepted_at', '>=', \App\Support\SchedulerWindow::backlogCutoff())
             ->whereNotNull('driver_id')
+            // Reopened by an admin after it was completed: its rider was already paid.
+            ->whereNull('completed_at')
             ->with('driverProfile.user')
             ->get()
             ->reject(fn (Order $order) => $order->driverProfile?->wasInContactSince($cutoff));
@@ -72,6 +74,7 @@ class ReassignStaleOrders extends Command
                         ->where('status', 'accepted')
                         ->where('driver_id', $order->driver_id)
                         ->where('accepted_at', '<', $cutoff)
+                        ->whereNull('completed_at')
                         ->lockForUpdate()
                         ->first();
 

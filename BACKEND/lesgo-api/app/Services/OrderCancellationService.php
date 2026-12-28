@@ -21,6 +21,10 @@ class OrderCancellationService
             return;
         }
 
+        if ($order->hasSettledPayouts()) {
+            throw new \RuntimeException("Order #{$order->id} was already paid out and cannot be refunded.");
+        }
+
         DB::transaction(function () use ($order) {
             $method = strtolower((string) ($order->payment_method ?? 'cash'));
             $paymentStatus = strtolower((string) ($order->payment_status ?? 'pending'));

@@ -254,6 +254,9 @@ class Order extends Model
         $this->accepted_at = null;
         $this->driver_arrived_at_pickup = null;
         $this->in_progress_at = null;
+        // The next rider starts from the customer's quote, not from this rider's trip.
+        $this->actual_distance_m = null;
+        $this->actual_fare = null;
         // Shares are recalculated for whoever accepts next (columns are NOT NULL).
         $this->driver_share = 0;
         $this->platform_share = 0;
@@ -262,6 +265,21 @@ class Order extends Model
             : 'pending';
         $this->returned_to_pool_at = now();
         $this->save();
+    }
+
+    /**
+     * Whether the store or the rider already got their money. Stays true if the order is
+     * reopened, because the money is not taken back then. An order that was never completed
+     * can only have these marks from the order it was copied from.
+     */
+    public function hasSettledPayouts(): bool
+    {
+        $meta = is_array($this->meta) ? $this->meta : [];
+
+        return $this->completed_at !== null
+            && (! empty($meta['merchant_settled'])
+                || ! empty($meta['driver_settled'])
+                || ! empty($meta['driver_hold_adjusted']));
     }
 
     public function customer()
