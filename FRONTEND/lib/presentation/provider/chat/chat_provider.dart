@@ -158,7 +158,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       _startPolling();
       return conversation;
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(error: ApiErrorMapper.message(e));
       return null;
     }
   }
@@ -178,7 +178,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (e) {
       if (!mounted) return;
       if (!silent) {
-        state = state.copyWith(error: e.toString(), isLoading: false);
+        state = state.copyWith(error: ApiErrorMapper.message(e), isLoading: false);
       }
     }
   }
@@ -220,7 +220,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
-      state = state.copyWith(error: e.toString(), isSending: false);
+      state = state.copyWith(error: ApiErrorMapper.message(e), isSending: false);
       return false;
     }
   }

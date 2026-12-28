@@ -4,6 +4,7 @@ import '../../../../../data/data_source/partner_remote_datasource.dart';
 import '../../../../../data/data_source/dto/partner/partner_dto.dart';
 import '../../../../../domain/entities/booking/leseat/restaurant.dart';
 import '../../../../../domain/entities/booking/leseat/food_category.dart';
+import '../../../../../core/utils/api_error_mapper.dart';
 
 class LeseatState {
   final List<FoodCategory> categories;
@@ -118,7 +119,7 @@ class LeseatNotifier extends StateNotifier<LeseatState> {
       print('🔴 LeseatProvider: Error loading restaurants - $e');
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to load restaurants: $e',
+        error: ApiErrorMapper.message(e),
       );
     }
   }

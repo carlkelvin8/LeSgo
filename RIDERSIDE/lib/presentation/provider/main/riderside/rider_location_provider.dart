@@ -73,12 +73,23 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
   StreamSubscription<Position>? _positionStream;
   bool _starting = false;
   bool _isDisposed = false;
+  int _streamGeneration = 0;
+  Timer? _heartbeatTimer;
+
+  /// The position stream only fires on movement, and the server stops offering
+  /// bookings to riders it has not heard from for 5 minutes. A rider waiting in
+  /// one spot reports in on this interval instead.
+  static const heartbeatInterval = Duration(seconds: 90);
 
   void setActiveOrderId(int? orderId) {
+    final precisionChanges = (state.activeOrderId == null) != (orderId == null);
     state = state.copyWith(
       activeOrderId: orderId,
       clearActiveOrderId: orderId == null,
     );
+    // Trips need finer updates than waiting; the running stream keeps the
+    // settings it was opened with.
+    if (precisionChanges && state.isTracking) unawaited(_startPositionStream());
   }
 
   Future<void> startTracking({int? orderId}) async {
@@ -97,16 +108,20 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
     await _getCurrentLocation();
     await _startPositionStream();
     state = state.copyWith(isTracking: true);
+    _scheduleHeartbeat();
     AppLogger.debug('✅ Location tracking started');
     _starting = false;
   }
 
   Future<void> stopTracking() async {
     if (_isDisposed) return;
-    
-    await _positionStream?.cancel();
+
+    _heartbeatTimer?.cancel();
+    _streamGeneration++;
+    final stream = _positionStream;
     _positionStream = null;
     state = state.copyWith(isTracking: false, clearActiveOrderId: true);
+    await stream?.cancel();
     
     // Only send offline status if we still have a valid location and haven't disposed
     if (!_isDisposed && state.hasLocation) {
@@ -213,13 +228,24 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to get location: ${ApiErrorMapper.message(e)}',
+        error: ApiErrorMapper.message(
+          e,
+          fallbackEn:
+              'We cannot find your location yet. Turn on GPS and move to an open area.',
+          fallbackTl:
+              'Hindi pa mahanap ang lokasyon mo. I-on ang GPS at pumunta sa bukas na lugar.',
+        ),
       );
     }
   }
 
   Future<void> _startPositionStream() async {
-    await _positionStream?.cancel();
+    final generation = ++_streamGeneration;
+    final previous = _positionStream;
+    _positionStream = null;
+    await previous?.cancel();
+    // Stopped or restarted meanwhile: a second stream must not stay open.
+    if (_isDisposed || generation != _streamGeneration) return;
 
     _positionStream = Geolocator.getPositionStream(
       locationSettings: _buildLocationSettings(),
@@ -249,6 +275,7 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
           latitude: position.latitude,
           longitude: position.longitude,
           lastUpdated: DateTime.now(),
+          clearError: true,
         );
 
         await _sendLocationToBackend(position.latitude, position.longitude);
@@ -257,6 +284,36 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
         AppLogger.warn('Position stream error: $e');
       },
     );
+  }
+
+  void _scheduleHeartbeat() {
+    _heartbeatTimer?.cancel();
+    if (_isDisposed || !state.isTracking) return;
+    _heartbeatTimer = Timer(heartbeatInterval, _sendHeartbeat);
+  }
+
+  Future<void> _sendHeartbeat() async {
+    try {
+      // A fresh fix, never a remembered one: without GPS the rider must not
+      // look present at an old place.
+      final position = await GeolocatorPlatform.instance
+          .getCurrentPosition(locationSettings: _buildLocationSettings())
+          .timeout(const Duration(seconds: 15));
+      if (_isDisposed || !state.isTracking) return;
+
+      // A vague fix proves presence but should not move the pin.
+      final precise = position.accuracy <= 50 || !state.hasLocation;
+      state = state.copyWith(
+        latitude: precise ? position.latitude : null,
+        longitude: precise ? position.longitude : null,
+        lastUpdated: DateTime.now(),
+      );
+      await _sendLocationToBackend(state.latitude!, state.longitude!);
+    } catch (e) {
+      AppLogger.warn('Location heartbeat skipped: $e');
+    } finally {
+      _scheduleHeartbeat();
+    }
   }
 
   Future<void> updateLocation(double latitude, double longitude) async {
@@ -293,6 +350,7 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
       status: 'online',
       orderId: state.activeOrderId,
     );
+    if (!_isDisposed) _scheduleHeartbeat();
   }
 
   Future<void> _sendOfflineStatus() async {
@@ -323,6 +381,7 @@ class RiderLocationNotifier extends StateNotifier<RiderLocationState> {
   @override
   void dispose() {
     _isDisposed = true;
+    _heartbeatTimer?.cancel();
     _positionStream?.cancel();
     _positionStream = null;
     super.dispose();

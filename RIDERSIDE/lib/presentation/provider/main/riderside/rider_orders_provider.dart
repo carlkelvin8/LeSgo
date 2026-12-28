@@ -212,6 +212,20 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
   }
 
   Future<bool> acceptOrder(int orderId) async {
+    // The server is what enforces one booking at a time; this only answers sooner.
+    if (state.activeOrder != null) {
+      // The booking on screen may have ended without this phone hearing of it.
+      await _fetchOrders(silent: true);
+      if (_isDisposed) return false;
+      final active = state.activeOrder;
+      if (active != null && active.id != orderId) {
+        state = state.copyWith(
+          error: 'Complete your active delivery before accepting another order.',
+        );
+        return false;
+      }
+    }
+
     await _ref.read(riderWalletProvider.notifier).loadWallet();
     final wallet = _ref.read(riderWalletProvider);
     if (!wallet.canAcceptBooking) {
@@ -263,6 +277,9 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
       return false;
     } catch (e) {
       AppLogger.error('Error accepting order', e);
+      // Refused orders are often gone, or this rider was just given another one.
+      await _fetchOrders(silent: true);
+      if (_isDisposed) return false;
       state = state.copyWith(
         action: RiderOrderAction.none,
         actionOrderId: null,
@@ -291,8 +308,11 @@ class RiderOrdersNotifier extends StateNotifier<RiderOrdersState> {
   Future<bool> markCompleted(int orderId) async {
     final ok = await _updateStatus(orderId, 'completed', 'Order delivered!');
     if (ok) {
-      await RiderActiveOrderCache.clear();
-      state = state.copyWith(clearActiveOrder: true);
+      // The refresh may already have brought in the rider's next booking.
+      if (state.activeOrder?.id == orderId) {
+        await RiderActiveOrderCache.clear();
+        state = state.copyWith(clearActiveOrder: true);
+      }
       ApiService.trackAnalyticsEvent('rider_order_completed', properties: {
         'order_id': orderId,
       });

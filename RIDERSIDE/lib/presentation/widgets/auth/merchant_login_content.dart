@@ -14,7 +14,8 @@ class MerchantLoginContent extends ConsumerStatefulWidget {
   const MerchantLoginContent({super.key});
 
   @override
-  ConsumerState<MerchantLoginContent> createState() => _MerchantLoginContentState();
+  ConsumerState<MerchantLoginContent> createState() =>
+      _MerchantLoginContentState();
 }
 
 class _MerchantLoginContentState extends ConsumerState<MerchantLoginContent> {
@@ -57,7 +58,9 @@ class _MerchantLoginContentState extends ConsumerState<MerchantLoginContent> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    final success = await ref.read(riderAuthProvider.notifier).login(
+    final success = await ref
+        .read(riderAuthProvider.notifier)
+        .login(
           email,
           password,
           rememberMe: isRememberMe,
@@ -75,10 +78,7 @@ class _MerchantLoginContentState extends ConsumerState<MerchantLoginContent> {
     } else {
       final error = ref.read(riderAuthProvider).error ?? 'Login failed';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error), backgroundColor: Colors.red),
       );
     }
   }
@@ -130,18 +130,25 @@ class _MerchantLoginContentState extends ConsumerState<MerchantLoginContent> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      side: BorderSide(color: context.brd(Colors.grey.shade400)),
+                      side: BorderSide(
+                        color: context.brd(Colors.grey.shade400),
+                      ),
                       activeColor: const Color(0xFF5F2D82),
                     ),
                   ),
                   SizedBox(width: ResponsiveUtils.spacing(context, 8)),
                   Expanded(
-                    child: Text(
-                      'Remember for 30 days',
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: ResponsiveUtils.fontSize(context, 12),
-                        color: context.txt(Colors.black87),
+                    child: GestureDetector(
+                      onTap: authState.isLoading
+                          ? null
+                          : () => setState(() => isRememberMe = !isRememberMe),
+                      child: Text(
+                        'Remember for 30 days',
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: ResponsiveUtils.fontSize(context, 12),
+                          color: context.txt(Colors.black87),
+                        ),
                       ),
                     ),
                   ),
@@ -156,7 +163,8 @@ class _MerchantLoginContentState extends ConsumerState<MerchantLoginContent> {
                       : () {
                           ref
                               .read(forgotPasswordReturnViewProvider.notifier)
-                              .state = AuthView.merchantLogin;
+                              .state = AuthView
+                              .merchantLogin;
                           ref.read(forgotPasswordProvider.notifier).reset();
                           ref.read(authViewProvider.notifier).state =
                               AuthView.forgotPassword;

@@ -3,6 +3,7 @@ import '../../../data/data_source/tracking_remote_datasource.dart';
 import '../../../data/data_source/dto/tracking/tracking_dto.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/utils/booking_geo_utils.dart';
+import '../../../core/utils/api_error_mapper.dart';
 
 class TrackingState {
   final TrackingDto? tracking;
@@ -59,7 +60,7 @@ class TrackingNotifier extends StateNotifier<TrackingState> {
         );
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 

@@ -6,6 +6,7 @@ import '../../../../../domain/entities/booking/lesbuy/cart_item.dart';
 import '../../../../../data/data_source/partner_remote_datasource.dart';
 import '../../../../../core/di/injection.dart';
 import '../../../../../core/services/lesbuy_cart_cache.dart';
+import '../../../../../core/utils/api_error_mapper.dart';
 
 class StoreDetailState {
   final String? partnerStoreId;
@@ -190,7 +191,7 @@ class StoreDetailNotifier extends StateNotifier<StoreDetailState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: ApiErrorMapper.message(e),
       );
     }
   }

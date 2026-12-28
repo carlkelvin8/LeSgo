@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 
 import '../di/injection.dart';
 import '../utils/payment_status_utils.dart';
+import '../../domain/entities/transactions/order_receipt.dart';
 import '../../domain/entities/transactions/transaction.dart';
 import '../../data/data_source/order_remote_datasource.dart';
 
@@ -55,28 +56,26 @@ class OrderReceiptService {
 
   static Future<void> _shareOrderReceipt(Transaction transaction) async {
     Transaction enriched = transaction;
+    OrderReceipt? receipt;
     final orderId = int.tryParse(transaction.id);
     if (orderId != null && orderId > 0) {
       try {
-        final response =
-            await getIt<OrderRemoteDataSource>().getOrderReceipt(orderId);
-        if (response.success) {
-          final o = response.data;
+        receipt = await getIt<OrderRemoteDataSource>().getOrderReceipt(orderId);
+        if (receipt != null) {
           enriched = Transaction(
             id: transaction.id,
             kind: transaction.kind,
             serviceName: transaction.serviceName,
             serviceId: transaction.serviceId,
-            date: o.createdAt ?? transaction.date,
-            pickupLocation: o.pickupAddress,
-            dropoffLocation: o.dropoffAddress,
-            amount: o.effectiveTotalAmount,
+            date: receipt.date ?? transaction.date,
+            pickupLocation: receipt.pickup,
+            dropoffLocation: receipt.dropoff,
+            amount: receipt.total,
             status: transaction.status,
-            rawStatus: o.status,
-            paymentStatus:
-                PaymentStatusUtils.fromOrderPaymentStatus(o.paymentStatus),
-            paymentMethod: o.paymentMethod,
-            items: transaction.items,
+            rawStatus: transaction.rawStatus,
+            paymentStatus: receipt.paymentStatus,
+            paymentMethod: receipt.paymentMethod ?? transaction.paymentMethod,
+            items: receipt.items,
           );
         }
       } catch (e) {
@@ -84,14 +83,17 @@ class OrderReceiptService {
       }
     }
 
-    final bytes = await _buildOrderPdf(enriched);
+    final bytes = await _buildOrderPdf(enriched, receipt?.charges ?? const []);
     await Printing.sharePdf(
       bytes: Uint8List.fromList(bytes),
       filename: 'lezgo-receipt-${enriched.id}.pdf',
     );
   }
 
-  static Future<List<int>> _buildOrderPdf(Transaction tx) async {
+  static Future<List<int>> _buildOrderPdf(
+    Transaction tx,
+    List<(String, double)> charges,
+  ) async {
     final doc = pw.Document();
     final formattedDate = _formatDate(tx.date);
 
@@ -150,6 +152,17 @@ class OrderReceiptService {
             pw.SizedBox(height: 8),
           ],
           pw.Divider(),
+          for (final (label, amount) in charges)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 4),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(label),
+                  pw.Text('PHP ${amount.toStringAsFixed(2)}'),
+                ],
+              ),
+            ),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [

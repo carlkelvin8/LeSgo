@@ -1,8 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
+import 'package:lesgo_shared/lesgo_shared.dart' show IdempotentRequests;
 import '../../core/constants/api_constants.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/services/order_snapshot_cache.dart';
+import '../../core/utils/api_error_mapper.dart';
+import '../../domain/entities/transactions/order_receipt.dart';
 import '../../core/utils/proof_image_utils.dart';
 import 'dto/order/create_order_request_dto.dart';
 import 'dto/order/orders_response_dto.dart';
@@ -35,8 +38,28 @@ class FareBreakdownResult {
 @lazySingleton
 class OrderRemoteDataSource {
   final DioClient _dioClient;
+  final _bookings = IdempotentRequests();
 
   OrderRemoteDataSource(this._dioClient);
+
+  /// Posts a booking so that sending it again after a lost reply gives back the
+  /// first booking instead of making a second one.
+  Future<Response<dynamic>> _postBooking(
+    String path, {
+    Map<String, dynamic>? data,
+  }) => _bookings.run(
+    [path, data],
+    (key) => _dioClient.dio.post(
+      path,
+      data: data,
+      options: Options(headers: {IdempotentRequests.header: key}),
+    ),
+    outcomeUnknown: _replyWasLost,
+  );
+
+  /// No answer, or a server failure: the booking may or may not exist.
+  static bool _replyWasLost(Object error) =>
+      error is DioException && (error.response?.statusCode ?? 500) >= 500;
 
   // Existing estimate method
   Future<EstimateResponseDto> getFareEstimate(
@@ -217,10 +240,12 @@ class OrderRemoteDataSource {
 
   // NEW: Create order
   Future<OrderResponseDto> createOrder(CreateOrderRequestDto request) async {
-    final dio = _dioClient.dio;
     try {
       final requestData = request.toJson();
-      final response = await dio.post(ApiConstants.orders, data: requestData);
+      final response = await _postBooking(
+        ApiConstants.orders,
+        data: requestData,
+      );
       // API returns {"success": true, "message": "...", "data": {...}}
       // Map "data" to the expected structure
       final responseData = Map<String, dynamic>.from(response.data);
@@ -246,6 +271,19 @@ class OrderRemoteDataSource {
 
       return dto;
     } on DioException catch (e) {
+      if (_replyWasLost(e)) {
+        throw Exception(
+          ApiErrorMapper.message(
+            e,
+            fallbackEn:
+                'We could not confirm your booking. Please try again. '
+                'You will not be booked twice.',
+            fallbackTl:
+                'Hindi namin makumpirma ang booking mo. Subukan muli. '
+                'Hindi ka mabo-book nang dalawang beses.',
+          ),
+        );
+      }
       // Extract a readable message from the backend response
       final responseData = e.response?.data;
       String errorMsg;
@@ -414,9 +452,8 @@ class OrderRemoteDataSource {
 
   /// POST /v1/orders/{id}/reorder
   Future<OrderResponseDto> reorderOrder(int orderId) async {
-    final dio = _dioClient.dio;
     try {
-      final response = await dio.post(ApiConstants.orderReorder(orderId));
+      final response = await _postBooking(ApiConstants.orderReorder(orderId));
       return OrderResponseDto.fromJson(response.data);
     } on DioException {
       // Keep the DioException so ApiErrorMapper can show the server's message.
@@ -427,11 +464,11 @@ class OrderRemoteDataSource {
   }
 
   /// GET /v1/orders/{id}/receipt
-  Future<OrderResponseDto> getOrderReceipt(int orderId) async {
+  Future<OrderReceipt?> getOrderReceipt(int orderId) async {
     final dio = _dioClient.dio;
     try {
       final response = await dio.get(ApiConstants.orderReceipt(orderId));
-      return OrderResponseDto.fromJson(response.data);
+      return OrderReceipt.tryParse(response.data);
     } catch (e) {
       throw Exception('Failed to get order receipt: $e');
     }

@@ -9,6 +9,7 @@ import '../../../../core/di/injection.dart';
 import '../../../../core/services/leseat_cart_cache.dart';
 import '../../../../core/utils/menu_image_utils.dart';
 import '../../../../core/utils/menu_item_options.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 const _defaultMenuImage = 'assets/images/book/leseat/Pizza.svg';
 
@@ -253,7 +254,7 @@ class RestaurantDetailNotifier extends StateNotifier<RestaurantDetailState> {
         error: null,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 

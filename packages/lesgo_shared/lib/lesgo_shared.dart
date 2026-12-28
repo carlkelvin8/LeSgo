@@ -18,3 +18,7 @@ export 'src/constants/service_types.dart';
 
 // Order status enum (no code generation needed)
 export 'src/dto/order/order_status.dart';
+
+// One key per booking, so a retry never books twice
+export 'src/network/idempotent_requests.dart';
+export 'src/network/profile_reply.dart';

@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:lesgo_shared/lesgo_shared.dart' show IdempotentRequests;
 
 import '../di/injection.dart';
 import '../network/dio_client.dart';
@@ -10,6 +11,8 @@ class OrdersApi {
   OrdersApi._();
 
   static Dio get _dio => getIt<DioClient>().dio;
+
+  static final _bookings = IdempotentRequests();
 
   /// [mine] asks for only the rider's own orders (not the open pool) and
   /// follows every page, so older deliveries are not cut off.
@@ -156,7 +159,17 @@ class OrdersApi {
   static Future<Map<String, dynamic>> createOrder(
     Map<String, dynamic> data,
   ) async {
-    final res = await _dio.post('/v1/orders', data: data);
+    // Sending the same order again after a lost reply must not order twice.
+    final res = await _bookings.run(
+      data,
+      (key) => _dio.post(
+        '/v1/orders',
+        data: data,
+        options: Options(headers: {IdempotentRequests.header: key}),
+      ),
+      outcomeUnknown: (error) =>
+          error is DioException && (error.response?.statusCode ?? 500) >= 500,
+    );
     return res.data as Map<String, dynamic>;
   }
 

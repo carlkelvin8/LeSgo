@@ -199,7 +199,8 @@ class _CameraCaptureScreenState extends State<CameraCaptureScreen>
       appBar: AppBar(
         backgroundColor: AppColors.surface(context, Colors.black),
         foregroundColor: Colors.white,
-        title: Text(widget.title),
+        // The theme's title colour is for its own light bar, not this black one.
+        title: Text(widget.title, style: const TextStyle(color: Colors.white)),
       ),
       body: SafeArea(
         child: Column(

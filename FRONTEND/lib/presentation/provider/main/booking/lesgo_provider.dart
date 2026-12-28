@@ -394,8 +394,13 @@ class LesgoNotifier extends StateNotifier<LesgoState> {
       '🔍 LesGo: onMapTap called with: $latLng, isFullscreen: ${state.isFullscreen}, selectingDestination: ${state.selectingDestination}',
     );
 
-    if (!state.isFullscreen)
-      return; // Block marker moves when not in fullscreen selection.
+    if (!state.isFullscreen) {
+      // The small map never moves a pin; it only opens the first selection.
+      if (_ref.read(lesgoLocationProvider).destinationLocation == null) {
+        openDestinationSelection();
+      }
+      return;
+    }
 
     if (state.selectingDestination) {
       print('🔍 LesGo: Updating destination to: $latLng');

@@ -123,12 +123,6 @@ class ReviewNotifier extends StateNotifier<ReviewState> {
           SnackBarUtils.showSuccess(context, 'Review submitted successfully!');
         }
 
-        // Reload reviews
-        await loadReviews(
-          reviewableType: reviewableType,
-          reviewableId: reviewableId,
-        );
-
         return true;
       } else {
         state = state.copyWith(
@@ -151,38 +145,6 @@ class ReviewNotifier extends StateNotifier<ReviewState> {
         SnackBarUtils.showErrorFrom(context, e);
       }
       return false;
-    }
-  }
-
-  /// Mark review as helpful
-  Future<void> markHelpful(int reviewId) async {
-    try {
-      final reviewDataSource = getIt<ReviewRemoteDataSource>();
-      await reviewDataSource.markHelpful(reviewId);
-
-      // Update local state
-      final updatedReviews = state.reviews.map((review) {
-        if (review.id == reviewId) {
-          return ReviewDto(
-            id: review.id,
-            userId: review.userId,
-            reviewableType: review.reviewableType,
-            reviewableId: review.reviewableId,
-            rating: review.rating,
-            comment: review.comment,
-            helpfulCount: review.helpfulCount + 1,
-            createdAt: review.createdAt,
-            updatedAt: review.updatedAt,
-            userName: review.userName,
-            userPhoto: review.userPhoto,
-          );
-        }
-        return review;
-      }).toList();
-
-      state = state.copyWith(reviews: updatedReviews);
-    } catch (e) {
-      // Silently fail
     }
   }
 }

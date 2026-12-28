@@ -41,6 +41,14 @@ class ApiErrorMapper {
     return lower.contains('dioexception') ||
         lower.contains('socketexception') ||
         lower.contains('formatexception') ||
+        lower.contains('timeoutexception') ||
+        lower.contains('platformexception') ||
+        lower.contains('is not a subtype of type') ||
+        lower.contains('null check operator') ||
+        lower.contains('typeerror') ||
+        lower.contains('sqlstate') ||
+        lower.contains('<html') ||
+        lower.contains('<!doctype') ||
         lower.contains('status code of') ||
         lower.contains('developer.mozilla') ||
         lower.contains('error code: 502') ||

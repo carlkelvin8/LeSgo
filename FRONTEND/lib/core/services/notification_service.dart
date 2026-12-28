@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:injectable/injectable.dart';
+import 'package:lesgo_shared/lesgo_shared.dart' show userIdFromProfile;
 import 'fcm_service.dart';
 import '../di/injection.dart';
 import '../services/chat_realtime_service.dart';
@@ -131,8 +132,7 @@ class NotificationService {
     try {
       if (_localStorage.token == null) return;
       final me = await _dioClient.dio.get(ApiConstants.authMe);
-      final data = me.data['data'] as Map<String, dynamic>? ?? {};
-      _userId = (data['id'] as num?)?.toInt();
+      _userId = userIdFromProfile(me.data);
       if (_userId != null) {
         await _fcmService.subscribeToTopic('user_$_userId');
       }

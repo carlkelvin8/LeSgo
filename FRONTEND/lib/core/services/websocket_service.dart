@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:lesgo_shared/lesgo_shared.dart' show userIdFromProfile;
 
 import '../constants/api_constants.dart';
 import '../constants/polling_intervals.dart';
@@ -151,8 +152,7 @@ class WebSocketService {
     if (_userId != null && _userIdToken == token) return _userId;
     try {
       final me = await _dioClient.dio.get(ApiConstants.authMe);
-      final data = me.data['data'] as Map<String, dynamic>? ?? {};
-      _userId = (data['id'] as num?)?.toInt();
+      _userId = userIdFromProfile(me.data);
       _userIdToken = token;
       return _userId;
     } catch (_) {

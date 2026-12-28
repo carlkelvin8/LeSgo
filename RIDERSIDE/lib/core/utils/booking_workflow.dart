@@ -7,6 +7,10 @@ class BookingWorkflow {
 
   static BookingCategory categoryFromServiceId(int serviceId) {
     switch (serviceId) {
+      case AppConfig.lesGoServiceId:
+        return BookingCategory.lesGo;
+      case AppConfig.lesTransportServiceId:
+        return BookingCategory.lesTransport;
       case AppConfig.leseatServiceId:
         return BookingCategory.lesEat;
       case AppConfig.lesBuyServiceId:
@@ -25,7 +29,7 @@ class BookingWorkflow {
 
     final category = categoryFromServiceId(serviceId);
 
-    if (category == BookingCategory.lesRide) {
+    if (!category.isStoreOrder) {
       switch (status) {
         case 'accepted':
           return BookingStatus.pending;
@@ -170,9 +174,9 @@ class BookingWorkflow {
         return [
           BookingNextAction(
             targetStatus: BookingStatus.driverHasArrived,
-            title: category == BookingCategory.lesRide
-                ? 'Arrived at pickup'
-                : 'Arrived at restaurant',
+            title: category.isStoreOrder
+                ? 'Arrived at restaurant'
+                : 'Arrived at pickup',
             subtitle: 'Tap when you reach the pickup location',
             iconName: 'location_on',
           ),
@@ -181,9 +185,9 @@ class BookingWorkflow {
         return [
           BookingNextAction(
             targetStatus: BookingStatus.driverHasArrived,
-            title: category == BookingCategory.lesRide
-                ? 'Arrived at pickup'
-                : 'Arrived at restaurant',
+            title: category.isStoreOrder
+                ? 'Arrived at restaurant'
+                : 'Arrived at pickup',
             subtitle: 'Order is ready — go pick it up',
             iconName: 'location_on',
           ),
@@ -226,9 +230,9 @@ class BookingWorkflow {
         return [
           BookingNextAction(
             targetStatus: _completeStatus(category),
-            title: category == BookingCategory.lesRide
-                ? 'Arrived at drop-off'
-                : 'Arrived at customer',
+            title: category.isStoreOrder
+                ? 'Arrived at customer'
+                : 'Arrived at drop-off',
             subtitle: 'Tap when you reach the drop-off location',
             iconName: 'location_on',
           ),

@@ -12,6 +12,7 @@ import '../../presentation/provider/auth/auth_provider.dart';
 import '../../presentation/widgets/profile/change_phone_sheet.dart';
 import '../../presentation/screens/main/documents/identity_onboarding_screen.dart';
 import '../../presentation/widgets/auth/two_factor_code_dialog.dart';
+import 'api_error_mapper.dart';
 
 /// Shared Sign in with Apple handler for login and registration flows.
 /// Follows the same post-login behavior as [GoogleAuthHelper].
@@ -117,7 +118,7 @@ class AppleAuthHelper {
       }
     } catch (e) {
       if (context.mounted) {
-        SnackBarUtils.showError(context, 'Sign in with Apple error: $e');
+        SnackBarUtils.showError(context, ApiErrorMapper.message(e));
       }
     }
   }

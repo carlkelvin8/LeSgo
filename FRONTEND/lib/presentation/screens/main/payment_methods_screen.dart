@@ -8,6 +8,7 @@ import '../../../core/constants/routers/main/main_routes.dart';
 import '../../../core/utils/responsive_utils.dart';
 import '../../../core/utils/snackbar_utils.dart';
 import '../../provider/main/lespay/lespay_provider.dart';
+import '../../../core/utils/api_error_mapper.dart';
 
 class PaymentMethodsScreen extends ConsumerStatefulWidget {
   const PaymentMethodsScreen({super.key});
@@ -336,7 +337,7 @@ class _AddWalletDialogState extends ConsumerState<_AddWalletDialog> {
       }
     } catch (e) {
       if (mounted) {
-        SnackBarUtils.showError(context, 'Error: $e');
+        SnackBarUtils.showError(context, ApiErrorMapper.message(e));
       }
     } finally {
       if (mounted) {

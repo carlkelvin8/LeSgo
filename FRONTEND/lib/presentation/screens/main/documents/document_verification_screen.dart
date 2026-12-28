@@ -10,6 +10,7 @@ import '../../../../data/data_source/document_remote_datasource.dart';
 import '../../../provider/main/documents/document_provider.dart';
 import '../../../widgets/common/retry_widget.dart';
 import '../../../widgets/widgets.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class DocumentVerificationScreen extends ConsumerWidget {
   const DocumentVerificationScreen({super.key});
@@ -237,7 +238,7 @@ class _DocumentSubmitSheetState extends ConsumerState<_DocumentSubmitSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = ApiErrorMapper.message(e);
         _submitting = false;
       });
     }

@@ -8,6 +8,7 @@ import '../../../domain/entities/transactions/transaction.dart';
 import '../orders/order_style.dart';
 import '../orders/premium_order_widgets.dart';
 import '../orders/proof_of_delivery_section.dart';
+import '../review/rate_order_card.dart';
 
 class OrderTransactionDetailSheet extends StatefulWidget {
   final Transaction transaction;
@@ -206,6 +207,10 @@ class _OrderTransactionDetailSheetState
                 else if (_proofImages.isNotEmpty) ...[
                   ProofOfDeliverySection(imageUrls: _proofImages),
                   const SizedBox(height: 28),
+                ],
+                if (done && int.tryParse(t.id) != null) ...[
+                  RateOrderCard(orderId: int.parse(t.id)),
+                  const SizedBox(height: 12),
                 ],
                 PremiumButton(
                   flat: true,

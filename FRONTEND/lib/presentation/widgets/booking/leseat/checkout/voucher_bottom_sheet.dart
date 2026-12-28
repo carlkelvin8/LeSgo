@@ -5,6 +5,7 @@ import '../../../../../core/utils/voucher_service_utils.dart';
 import '../../../../../data/data_source/voucher_remote_datasource.dart';
 import '../../../../../data/data_source/dto/voucher/voucher_dto.dart';
 import '../../../../../core/di/injection.dart';
+import '../../../../../core/utils/api_error_mapper.dart';
 
 /// Shows a bottom sheet with available vouchers from the API.
 /// Returns the selected voucher code or null if dismissed.
@@ -80,7 +81,7 @@ class _VoucherBottomSheetState extends ConsumerState<_VoucherBottomSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = ApiErrorMapper.message(e);
           _isLoading = false;
         });
       }

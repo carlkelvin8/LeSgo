@@ -22,6 +22,8 @@ class BirthdayField extends StatefulWidget {
 }
 
 class _BirthdayFieldState extends State<BirthdayField> {
+  final _field = GlobalKey<FormFieldState<String>>();
+
   Future<void> _selectBirthday() async {
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -41,12 +43,14 @@ class _BirthdayFieldState extends State<BirthdayField> {
     if (picked != null) {
       widget.controller.text =
           '${picked.month.toString().padLeft(2, '0')}/${picked.day.toString().padLeft(2, '0')}/${picked.year}';
+      if (_field.currentState?.hasError ?? false) _field.currentState!.validate();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return TextFormField(
+      key: _field,
       controller: widget.controller,
       readOnly: true,
       onTap: _selectBirthday,

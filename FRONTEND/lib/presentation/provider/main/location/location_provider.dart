@@ -4,6 +4,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../../domain/models/location/location_address.dart';
 import '../../../../core/services/address_geocoder.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class LocationState {
   final LatLng? currentLocation;
@@ -118,7 +119,7 @@ class LocationNotifier extends StateNotifier<LocationState> {
       print('🔵 LocationProvider: State updated successfully');
     } catch (e) {
       print('🔴 LocationProvider: Error - $e');
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 

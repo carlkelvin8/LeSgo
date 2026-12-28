@@ -15,6 +15,7 @@ import '../../../core/constants/map_styles.dart';
 import '../../../core/utils/order_cancel_utils.dart';
 import '../../../data/data_source/order_remote_datasource.dart';
 import '../../../core/di/injection.dart';
+import '../../widgets/review/rate_order_card.dart';
 
 class LiveTrackingScreen extends ConsumerStatefulWidget {
   final int orderId;
@@ -398,8 +399,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // ETA Section
-                          if (trackingState.eta != null)
+                          if (trackingState.showsEta)
                             _buildEtaSection(trackingState),
+                          if (trackingState.orderStatus == 'completed')
+                            RateOrderCard(orderId: widget.orderId),
 
                           const SizedBox(height: 20),
 

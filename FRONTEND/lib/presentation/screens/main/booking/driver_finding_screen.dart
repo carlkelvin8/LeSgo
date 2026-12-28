@@ -31,15 +31,32 @@ class DriverFindingScreen extends ConsumerStatefulWidget {
 }
 
 class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
+  late final DriverFindingNotifier _finding = ref.read(
+    driverFindingProvider.notifier,
+  );
+
   @override
   void initState() {
     super.initState();
+    _finding;
     // Start finding driver
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(driverFindingProvider.notifier)
           .startFindingDriver(widget.orderId, widget.orderType);
     });
+  }
+
+  @override
+  void dispose() {
+    _finding.stop(widget.orderId);
+    super.dispose();
+  }
+
+  /// The order stays open, so go to the home screen, where it is listed.
+  /// The booking form underneath would invite a second booking.
+  void _leaveOrderOpen() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -71,38 +88,48 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
       }
     });
 
-    return Scaffold(
-      backgroundColor: AppColors.surface(context, Colors.white),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            _buildHeader(context),
+    return PopScope(
+      canPop: findingState.closed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leaveOrderOpen();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.surface(context, Colors.white),
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Header
+              _buildHeader(context),
 
-            // Main Content
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.all(ResponsiveUtils.spacing(context, 24)),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (findingState.isSearching)
-                        DriverFindingWidget(
-                          orderId: widget.orderId,
-                          orderType: widget.orderType,
-                          onCancel: _handleCancelOrder,
-                        )
-                      else if (findingState.driverFound)
-                        _buildDriverFoundWidget(context, findingState)
-                      else if (findingState.error != null)
-                        _buildErrorWidget(context, findingState.error!),
-                    ],
+              // Main Content
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(
+                      ResponsiveUtils.spacing(context, 24),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (findingState.isSearching)
+                          DriverFindingWidget(
+                            orderId: widget.orderId,
+                            orderType: widget.orderType,
+                            takingLong: findingState.takingLong,
+                            onLeave: _leaveOrderOpen,
+                            onCancel: _handleCancelOrder,
+                          )
+                        else if (findingState.driverFound)
+                          _buildDriverFoundWidget(context, findingState)
+                        else if (findingState.error != null)
+                          _buildErrorWidget(context, findingState),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -285,7 +312,7 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
     );
   }
 
-  Widget _buildErrorWidget(BuildContext context, String error) {
+  Widget _buildErrorWidget(BuildContext context, DriverFindingState state) {
     return Column(
       children: [
         Icon(
@@ -297,7 +324,7 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
         SizedBox(height: ResponsiveUtils.spacing(context, 24)),
 
         Text(
-          'Unable to find driver',
+          state.closed ? 'Order cancelled' : 'Could not check your order',
           style: TextStyle(
             fontFamily: 'TT Fors',
             fontSize: ResponsiveUtils.fontSize(context, 20),
@@ -309,7 +336,10 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
         SizedBox(height: ResponsiveUtils.spacing(context, 12)),
 
         Text(
-          error,
+          state.closed
+              ? state.error!
+              : '${state.error!}\nYour order may still be open. Check it on the '
+                    'home screen before booking again.',
           style: TextStyle(
             fontFamily: 'TT Fors',
             fontSize: ResponsiveUtils.fontSize(context, 14),
@@ -324,9 +354,11 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: state.closed
+                  ? () => Navigator.pop(context)
+                  : _leaveOrderOpen,
               child: Text(
-                'Go Back',
+                state.closed ? 'Go Back' : 'Go to Home',
                 style: TextStyle(
                   fontFamily: 'TT Fors',
                   fontSize: ResponsiveUtils.fontSize(context, 14),
@@ -334,22 +366,23 @@ class _DriverFindingScreenState extends ConsumerState<DriverFindingScreen> {
                 ),
               ),
             ),
-            ElevatedButton(
-              onPressed: () => _retryFindingDriver(),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.buttonFill(context),
-                foregroundColor: AppColors.onButton(context),
-              ),
-              child: Text(
-                'Try Again',
-                style: TextStyle(
-                  fontFamily: 'TT Fors',
-                  fontSize: ResponsiveUtils.fontSize(context, 14),
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+            if (!state.closed)
+              ElevatedButton(
+                onPressed: () => _retryFindingDriver(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.buttonFill(context),
+                  foregroundColor: AppColors.onButton(context),
+                ),
+                child: Text(
+                  'Try Again',
+                  style: TextStyle(
+                    fontFamily: 'TT Fors',
+                    fontSize: ResponsiveUtils.fontSize(context, 14),
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ],

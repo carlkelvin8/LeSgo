@@ -45,7 +45,7 @@ class AddressRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return AddressResponseDto.withError(e.toString());
+      return AddressResponseDto.withError(ApiErrorMapper.message(e));
     }
   }
 
@@ -99,7 +99,7 @@ class AddressRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return DeleteAddressResponseDto.withError(e.toString());
+      return DeleteAddressResponseDto.withError(ApiErrorMapper.message(e));
     }
   }
 }

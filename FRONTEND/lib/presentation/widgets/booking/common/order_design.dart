@@ -298,10 +298,15 @@ class OrderBookingSheet extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
                   children: [
                     handle,
-                    if (constraints.maxHeight >= 245) ...[
-                      OrderSectionHeading(title),
-                      const SizedBox(height: 8),
-                    ],
+                    // Always one slot: if the title came and went, the fields below
+                    // would be rebuilt and lose focus as the keyboard opens.
+                    if (constraints.maxHeight >= 245)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: OrderSectionHeading(title),
+                      )
+                    else
+                      const SizedBox.shrink(),
                     ...children,
                     if (!useDock) ...[const SizedBox(height: 12), action],
                   ],

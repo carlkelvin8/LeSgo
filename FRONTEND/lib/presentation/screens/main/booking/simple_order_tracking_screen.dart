@@ -17,8 +17,10 @@ import '../../../widgets/widgets.dart';
 import '../../../widgets/chat/chat_button_widget.dart';
 import '../../../provider/tracking/live_tracking_provider.dart';
 import '../../../widgets/tracking/driver_info_card.dart';
+import '../../../widgets/review/rate_order_card.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/utils/booking_geo_utils.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class SimpleOrderTrackingScreen extends ConsumerStatefulWidget {
   final int orderId;
@@ -129,7 +131,7 @@ class _SimpleOrderTrackingScreenState
       if (mounted) {
         setState(() {
           if (order == null) {
-            error = 'Error: $e';
+            error = ApiErrorMapper.message(e);
           }
           isLoading = false;
         });
@@ -422,7 +424,12 @@ class _SimpleOrderTrackingScreenState
                   const SizedBox(height: 16),
 
                   // ETA Section
-                  if (trackingState.eta != null)
+                  if (trackingState.orderStatus == 'completed')
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: RateOrderCard(orderId: widget.orderId),
+                    ),
+                  if (trackingState.showsEta)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(16),

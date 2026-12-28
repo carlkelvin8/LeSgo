@@ -8,6 +8,7 @@ import 'dto/logout/logout_response_dto.dart';
 import 'dto/user/user_dto.dart';
 import 'dto/user/user_response_dto.dart';
 import 'dto/user/update_user_request_dto.dart';
+import '../../core/utils/api_error_mapper.dart';
 
 @lazySingleton
 class UserRemoteDataSource {
@@ -50,7 +51,7 @@ class UserRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return UserDto.withError(e.toString());
+      return UserDto.withError(ApiErrorMapper.message(e));
     }
   }
 
@@ -75,7 +76,7 @@ class UserRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return LogoutResponseDto.withError(e.toString());
+      return LogoutResponseDto.withError(ApiErrorMapper.message(e));
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -38,8 +39,11 @@ class _RiderLoginContentState extends ConsumerState<RiderLoginContent> {
       final info = await PackageInfo.fromPlatform();
       if (!mounted) return;
       setState(() {
-        _buildLabel =
-            'v${info.version} (${info.buildNumber}) · ${ApiConstants.baseUrl}';
+        _buildLabel = [
+          'v${info.version} (${info.buildNumber})',
+          // Which server a test build talks to is of no use to riders.
+          if (kDebugMode) ApiConstants.baseUrl,
+        ].join(' · ');
       });
     } catch (_) {}
   }
@@ -72,20 +76,19 @@ class _RiderLoginContentState extends ConsumerState<RiderLoginContent> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    var success = await ref.read(riderAuthProvider.notifier).login(
-          email,
-          password,
-          rememberMe: isRememberMe,
-          accountType: 'rider',
-        );
+    var success = await ref
+        .read(riderAuthProvider.notifier)
+        .login(email, password, rememberMe: isRememberMe, accountType: 'rider');
 
     // Accounts with two-factor auth need an authenticator/backup code.
-    while (!success && mounted && ref.read(riderAuthProvider).twoFactorRequired) {
-      final code = await _askTwoFactorCode(
-        ref.read(riderAuthProvider).error,
-      );
+    while (!success &&
+        mounted &&
+        ref.read(riderAuthProvider).twoFactorRequired) {
+      final code = await _askTwoFactorCode(ref.read(riderAuthProvider).error);
       if (code == null || !mounted) return;
-      success = await ref.read(riderAuthProvider.notifier).login(
+      success = await ref
+          .read(riderAuthProvider.notifier)
+          .login(
             email,
             password,
             rememberMe: isRememberMe,
@@ -111,10 +114,7 @@ class _RiderLoginContentState extends ConsumerState<RiderLoginContent> {
     } else {
       final error = ref.read(riderAuthProvider).error ?? 'Login failed';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error), backgroundColor: Colors.red),
       );
     }
   }
@@ -207,18 +207,25 @@ class _RiderLoginContentState extends ConsumerState<RiderLoginContent> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      side: BorderSide(color: context.brd(Colors.grey.shade400)),
+                      side: BorderSide(
+                        color: context.brd(Colors.grey.shade400),
+                      ),
                       activeColor: const Color(0xFF5F2D82),
                     ),
                   ),
                   SizedBox(width: ResponsiveUtils.spacing(context, 8)),
                   Expanded(
-                    child: Text(
-                      'Remember for 30 days',
-                      style: TextStyle(
-                        fontFamily: 'TT Fors',
-                        fontSize: ResponsiveUtils.fontSize(context, 12),
-                        color: context.txt(Colors.black87),
+                    child: GestureDetector(
+                      onTap: authState.isLoading
+                          ? null
+                          : () => setState(() => isRememberMe = !isRememberMe),
+                      child: Text(
+                        'Remember for 30 days',
+                        style: TextStyle(
+                          fontFamily: 'TT Fors',
+                          fontSize: ResponsiveUtils.fontSize(context, 12),
+                          color: context.txt(Colors.black87),
+                        ),
                       ),
                     ),
                   ),
@@ -233,7 +240,8 @@ class _RiderLoginContentState extends ConsumerState<RiderLoginContent> {
                       : () {
                           ref
                               .read(forgotPasswordReturnViewProvider.notifier)
-                              .state = AuthView.riderLogin;
+                              .state = AuthView
+                              .riderLogin;
                           ref.read(forgotPasswordProvider.notifier).reset();
                           ref.read(authViewProvider.notifier).state =
                               AuthView.forgotPassword;

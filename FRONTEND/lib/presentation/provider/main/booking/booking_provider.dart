@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../domain/entities/booking/booking_service.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class BookingState {
   final List<BookingService> services;
@@ -92,7 +93,7 @@ class BookingNotifier extends StateNotifier<BookingState> {
 
       state = state.copyWith(isLoading: false, error: null);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 }
