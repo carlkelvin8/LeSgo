@@ -24,8 +24,7 @@ class MediaUploadController extends Controller
             $user = $request->user();
             $context = $validated['context'] ?? 'general';
             $file = $request->file('file');
-            $extension = $file->getClientOriginalExtension() ?: 'bin';
-            $storedName = Str::uuid()->toString() . '.' . strtolower($extension);
+            $storedName = Str::uuid()->toString() . '.' . MediaStorageService::extensionFor($file);
             $directory = "uploads/{$context}/{$user->id}";
             $path = MediaStorageService::storeUploadedFile($file, $directory, $storedName);
 

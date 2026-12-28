@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Models\DailyReport;
-use App\Models\Payment;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -21,22 +20,22 @@ class GenerateDailyReportJob implements ShouldQueue
 
     public function handle(): void
     {
-        $date = $this->date ?? now()->subDay()->toDateString();
+        $date = $this->date ?? now(DailyReport::TIMEZONE)->subDay()->toDateString();
 
-        $start = "{$date} 00:00:00";
-        $end   = "{$date} 23:59:59";
+        [$start, $end] = DailyReport::dayBounds($date);
 
         // Consolidate order stats into a single query
         $orderStats = \Illuminate\Support\Facades\DB::selectOne("
             SELECT
                 COUNT(*) AS total_orders,
-                SUM(CASE WHEN status = 'completed' AND updated_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS completed_orders,
-                SUM(CASE WHEN status = 'cancelled' AND updated_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS cancelled_orders,
-                AVG(CASE WHEN status = 'completed' AND updated_at BETWEEN ? AND ? THEN actual_fare ELSE NULL END) AS avg_fare,
-                SUM(CASE WHEN status = 'completed' AND updated_at BETWEEN ? AND ? THEN actual_distance_m ELSE 0 END) AS total_distance_m
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_orders,
+                SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_orders,
+                AVG(CASE WHEN status = 'completed' THEN COALESCE(actual_fare, estimated_fare) ELSE NULL END) AS avg_fare,
+                SUM(CASE WHEN status = 'completed' THEN COALESCE(actual_fare, estimated_fare, 0) ELSE 0 END) AS total_revenue,
+                SUM(CASE WHEN status = 'completed' THEN actual_distance_m ELSE 0 END) AS total_distance_m
             FROM orders
             WHERE created_at BETWEEN ? AND ?
-        ", [$start, $end, $start, $end, $start, $end, $start, $end, $start, $end]);
+        ", [$start, $end]);
 
         // Consolidate user stats into a single query
         $userStats = \Illuminate\Support\Facades\DB::selectOne("
@@ -47,9 +46,8 @@ class GenerateDailyReportJob implements ShouldQueue
             WHERE created_at BETWEEN ? AND ?
         ", [$start, $end]);
 
-        $revenue = Payment::where('status', 'paid')
-            ->whereBetween('paid_at', [$start, $end])
-            ->sum('amount');
+        // Completed orders, not payments: cash orders have no paid payment row.
+        $revenue = (float) ($orderStats->total_revenue ?? 0);
 
         DailyReport::updateOrCreate(
             ['report_date' => $date],

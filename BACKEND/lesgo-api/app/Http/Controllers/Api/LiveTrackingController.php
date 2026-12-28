@@ -423,7 +423,7 @@ class LiveTrackingController extends Controller
         $etaMinutes = max(1, (int) round(($distanceToDest / 30) * 60));
 
         return $this->success([
-            'estimatedArrival' => $etaMinutes . ' minutes',
+            'estimatedArrival' => $etaMinutes.' '.\Illuminate\Support\Str::plural('minute', $etaMinutes),
             'estimatedArrivalMinutes' => $etaMinutes,
             'distanceKm' => round($distanceToDest, 2),
             'currentLatitude' => (float) $driverLocation->latitude,

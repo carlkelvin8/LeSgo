@@ -26,6 +26,20 @@ class FareCalculatorService
         return $fareBreakdown;
     }
 
+    /** GPS and rounding differences allowed between a routed distance and the straight line. */
+    private const DISTANCE_TOLERANCE_M = 250;
+
+    /**
+     * The distance to charge for. No route is shorter than the straight line, so a claimed
+     * distance below it is wrong (or altered) and the straight line is used instead.
+     */
+    public static function billableDistanceM(float $claimedM, float $straightLineM): int
+    {
+        return (int) round($claimedM < 1 || $claimedM + self::DISTANCE_TOLERANCE_M < $straightLineM
+            ? $straightLineM
+            : $claimedM);
+    }
+
     /** Build the authoritative fare breakdown for an order. */
     public function calculate(
         Service $service,

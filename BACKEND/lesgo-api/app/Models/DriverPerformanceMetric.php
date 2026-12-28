@@ -163,8 +163,9 @@ class DriverPerformanceMetric extends Model
     public static function calculateForDriver(User $driver, Carbon $date): self
     {
         // This would be called by a job to calculate daily metrics
-        $orders = Order::where('driver_id', $driver->id)
-            ->whereDate('created_at', $date)
+        // orders.driver_id is the rider's profile, not the user.
+        $orders = Order::whereIn('driver_id', DriverProfile::where('user_id', $driver->id)->select('id'))
+            ->whereBetween('created_at', DailyReport::dayBounds($date->toDateString()))
             ->get();
 
         $totalOrders = $orders->count();

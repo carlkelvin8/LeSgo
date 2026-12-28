@@ -39,19 +39,9 @@ class ProcessScheduledOrders extends Command
         // riders now. Those are left for review (`lesgo:scheduler-backlog`). See config/scheduler.php.
         $cutoff = \App\Support\SchedulerWindow::backlogCutoff();
         $orders = Order::where('status', 'scheduled')
-            ->where(function ($query) use ($cutoff) {
-                // Handle both scheduled_delivery_time and scheduled_at
-                $query->where(function ($q) use ($cutoff) {
-                    $q->whereNotNull('scheduled_delivery_time')
-                        ->where('scheduled_delivery_time', '<=', now())
-                        ->where('scheduled_delivery_time', '>=', $cutoff);
-                })->orWhere(function ($q) use ($cutoff) {
-                    $q->whereNull('scheduled_delivery_time')
-                        ->whereNotNull('scheduled_at')
-                        ->where('scheduled_at', '<=', now())
-                        ->where('scheduled_at', '>=', $cutoff);
-                });
-            })
+            ->due()
+            ->where(fn ($query) => $query->where('scheduled_delivery_time', '>=', $cutoff)
+                ->orWhere('scheduled_at', '>=', $cutoff))
             ->get();
 
         if ($orders->isEmpty()) {
@@ -78,20 +68,20 @@ class ProcessScheduledOrders extends Command
                 $readyOrder = DB::transaction(function () use ($order) {
                     $lockedOrder = Order::query()
                         ->whereKey($order->id)
+                        ->where('status', 'scheduled')
+                        ->due()
                         ->lockForUpdate()
                         ->first();
 
-                    if (! $lockedOrder || $lockedOrder->status !== 'scheduled') {
+                    if (! $lockedOrder) {
                         return null;
                     }
 
-                    $scheduledFor = $lockedOrder->scheduled_delivery_time
-                        ?? $lockedOrder->scheduled_at;
-                    if (! $scheduledFor || $scheduledFor->isFuture()) {
-                        return null;
-                    }
-
-                    $lockedOrder->update(['status' => 'pending']);
+                    // The search for a rider starts now, not when it was booked.
+                    $lockedOrder->forceFill([
+                        'status' => 'pending',
+                        'returned_to_pool_at' => now(),
+                    ])->save();
 
                     return $lockedOrder;
                 }, 3);

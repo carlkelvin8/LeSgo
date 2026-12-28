@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 class DriverProfile extends Model
 {
@@ -112,6 +113,17 @@ class DriverProfile extends Model
     public function orders()
     {
         return $this->hasMany(Order::class, 'driver_id');
+    }
+
+    /**
+     * Whether the rider's phone has reached us since $moment. Positions are only
+     * sent while the phone moves, so a rider waiting at a store is recognised by
+     * the app's own API calls instead.
+     */
+    public function wasInContactSince(Carbon $moment): bool
+    {
+        return DriverLocation::forDriver((int) $this->user_id)->where('recorded_at', '>=', $moment)->exists()
+            || (bool) $this->user?->tokens()->where('last_used_at', '>=', $moment)->exists();
     }
 
     public function payments()

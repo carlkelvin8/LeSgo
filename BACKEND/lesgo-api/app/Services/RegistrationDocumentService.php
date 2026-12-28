@@ -103,8 +103,7 @@ class RegistrationDocumentService
                     );
                 }
 
-                $extension = $file->getClientOriginalExtension() ?: 'bin';
-                $storedName = $fileField . '.' . strtolower($extension);
+                $storedName = $fileField . '.' . MediaStorageService::extensionFor($file);
 
                 $paths[$pathKey] = MediaStorageService::storeUploadedFile(
                     $file,

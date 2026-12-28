@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AnalyticsEvent;
 use App\Models\DailyMetric;
+use App\Models\DailyReport;
 use App\Models\DriverPerformanceMetric;
 use App\Models\CustomerBehaviorMetric;
 use App\Models\ServiceDemandMetric;
@@ -20,6 +21,9 @@ use Illuminate\Support\Collection;
 
 class AnalyticsService
 {
+    /** actual_fare is only set when the price changed after booking. */
+    private const CHARGED_FARE = 'COALESCE(actual_fare, estimated_fare, 0)';
+
     /**
      * Track an analytics event
      */
@@ -463,7 +467,7 @@ class AnalyticsService
             'completed_orders' => Order::whereBetween('created_at', [$startDate, $endDate])
                 ->where('status', 'completed')->count(),
             'total_revenue' => Order::whereBetween('created_at', [$startDate, $endDate])
-                ->where('status', 'completed')->sum('actual_fare'),
+                ->where('status', 'completed')->sum(DB::raw(self::CHARGED_FARE)),
             'active_drivers' => DriverPerformanceMetric::whereBetween('date', [$startDate, $endDate])
                 ->where('total_orders', '>', 0)->distinct('driver_id')->count(),
             'active_customers' => CustomerBehaviorMetric::whereBetween('date', [$startDate, $endDate])
@@ -485,12 +489,13 @@ class AnalyticsService
     // Calculation methods for daily metrics
     private function calculateRevenueMetrics(Carbon $date): void
     {
-        $orders = Order::whereDate('created_at', $date)
+        $orders = Order::whereBetween('created_at', DailyReport::dayBounds($date->toDateString()))
             ->where('status', 'completed')
             ->get();
 
-        $totalRevenue = $orders->sum('actual_fare');
-        $platformFee = $orders->sum('platform_fee');
+        $totalRevenue = $orders->sum(fn (Order $order) => (float) ($order->actual_fare ?? $order->estimated_fare));
+        // The split is recorded in platform_share; the platform_fee column is never written.
+        $platformFee = $orders->sum('platform_share');
         $driverEarnings = $orders->sum('driver_share');
         $partnerEarnings = $orders->sum('partner_share');
 
@@ -536,9 +541,10 @@ class AnalyticsService
     private function calculateOverallMetrics(Carbon $date): void
     {
         // Calculate and store overall daily metrics
-        $totalOrders = Order::whereDate('created_at', $date)->count();
-        $completedOrders = Order::whereDate('created_at', $date)->where('status', 'completed')->count();
-        $totalRevenue = Order::whereDate('created_at', $date)->where('status', 'completed')->sum('actual_fare');
+        $day = DailyReport::dayBounds($date->toDateString());
+        $totalOrders = Order::whereBetween('created_at', $day)->count();
+        $completedOrders = Order::whereBetween('created_at', $day)->where('status', 'completed')->count();
+        $totalRevenue = Order::whereBetween('created_at', $day)->where('status', 'completed')->sum(DB::raw(self::CHARGED_FARE));
 
         DailyMetric::record($date, 'orders', 'total_orders', $totalOrders);
         DailyMetric::record($date, 'orders', 'completed_orders', $completedOrders);

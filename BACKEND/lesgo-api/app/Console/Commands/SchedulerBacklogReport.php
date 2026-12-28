@@ -31,13 +31,11 @@ class SchedulerBacklogReport extends Command
         $rows = [];
 
         // orders:process-scheduled
-        $scheduled = fn () => Order::where('status', 'scheduled')->where(function ($q) {
-            $q->where(fn ($x) => $x->whereNotNull('scheduled_delivery_time')->where('scheduled_delivery_time', '<=', now()))
-                ->orWhere(fn ($x) => $x->whereNull('scheduled_delivery_time')->whereNotNull('scheduled_at')->where('scheduled_at', '<=', now()));
-        });
-        $scheduledOld = $scheduled()->where(fn ($q) => $q->where('scheduled_delivery_time', '<', $cutoff)
-            ->orWhere(fn ($x) => $x->whereNull('scheduled_delivery_time')->where('scheduled_at', '<', $cutoff)))->count();
-        $rows[] = ['orders:process-scheduled', 'past-due scheduled orders → dispatched to riders', $scheduled()->count() - $scheduledOld, $scheduledOld];
+        $scheduled = Order::where('status', 'scheduled')->due()
+            ->where(fn ($q) => $q->whereNotNull('scheduled_delivery_time')->orWhereNotNull('scheduled_at'))->count();
+        $scheduledNow = Order::where('status', 'scheduled')->due()
+            ->where(fn ($q) => $q->where('scheduled_delivery_time', '>=', $cutoff)->orWhere('scheduled_at', '>=', $cutoff))->count();
+        $rows[] = ['orders:process-scheduled', 'past-due scheduled orders → dispatched to riders', $scheduledNow, $scheduled - $scheduledNow];
 
         // orders:reassign-stale (default --timeout=10)
         $stale = fn () => Order::where('status', 'accepted')->whereNotNull('driver_id')->where('accepted_at', '<', now()->subMinutes(10));
@@ -45,9 +43,9 @@ class SchedulerBacklogReport extends Command
         $rows[] = ['orders:reassign-stale', 'orders stuck in "accepted" → reassigned, rider hold refunded', $stale()->count() - $staleOld, $staleOld];
 
         // AutoCancelStaleOrdersJob
-        $unassigned = fn () => Order::query()->dispatchableToDrivers()->where('created_at', '<', now()->subMinutes(30));
-        $unassignedOld = $unassigned()->where('created_at', '<', $cutoff)->count();
-        $paidOld = $unassigned()->where('created_at', '<', $cutoff)
+        $unassigned = fn () => Order::query()->dispatchableToDrivers()->unclaimedSince(now()->subMinutes(30));
+        $unassignedOld = $unassigned()->unclaimedSince($cutoff)->count();
+        $paidOld = $unassigned()->unclaimedSince($cutoff)
             ->whereIn(DB::raw('lower(payment_method)'), OrderSettlementService::ONLINE_METHODS)
             ->where('payment_status', 'paid')->count();
         $rows[] = ['AutoCancelStaleOrdersJob', 'unassigned >30 min → cancelled (+ automatic gateway refund if paid online)', $unassigned()->count() - $unassignedOld, $unassignedOld." ({$paidOld} paid online)"];

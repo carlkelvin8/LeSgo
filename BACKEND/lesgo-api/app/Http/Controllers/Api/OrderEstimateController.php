@@ -74,7 +74,7 @@ class OrderEstimateController extends Controller
 
         // Longer trips were refused above. Do not cap the rest: an order charges
         // the full distance, so a capped quote would show a lower fare.
-        $distanceM = max(500, $distanceM);
+        $distanceM = max(500, FareCalculatorService::billableDistanceM((float) $distanceM, $straightLineDistanceM));
 
         if (! $service->is_active) {
             return $this->error('This service is currently unavailable.', 422);

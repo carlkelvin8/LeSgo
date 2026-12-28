@@ -14,6 +14,11 @@ return [
     |
     */
 
+    // Signs the admin panel's order status requests. Same value in both apps; 32+ characters.
+    'admin_panel' => [
+        'secret' => env('ADMIN_PANEL_API_SECRET'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

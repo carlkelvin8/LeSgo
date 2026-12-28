@@ -3,14 +3,19 @@
 namespace App\Console\Commands;
 
 use App\Models\Order;
+use App\Services\OrderDispatchService;
 use App\Services\OrderDriverWalletService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Detects orders stuck in "accepted" status where the driver hasn't progressed
- * within a configurable timeout. Resets them to "pending" so another driver can pick up.
+ * Detects orders stuck in "accepted" whose rider has gone silent, and offers them
+ * to other riders again.
+ *
+ * Time alone proves nothing: a rider on a long way to the pickup, or waiting for
+ * food, is also "accepted" for longer than the timeout. Taking the order from
+ * them made them look free, so the next booking was assigned in its place.
  *
  * Recommended schedule: every 5 minutes via Laravel scheduler.
  *
@@ -22,12 +27,12 @@ use Illuminate\Support\Facades\Log;
 class ReassignStaleOrders extends Command
 {
     protected $signature = 'orders:reassign-stale
-        {--timeout=10 : Minutes before an accepted order is considered stale}
+        {--timeout=10 : Minutes in accepted without a sign of the rider before the order is stale}
         {--dry-run : Show what would be reassigned without actually doing it}';
 
     protected $description = 'Reassign orders stuck in accepted status (driver went offline)';
 
-    public function handle(): int
+    public function handle(OrderDispatchService $dispatch): int
     {
         $timeoutMinutes = (int) $this->option('timeout');
         $dryRun = (bool) $this->option('dry-run');
@@ -40,7 +45,9 @@ class ReassignStaleOrders extends Command
             ->where('accepted_at', '<', $cutoff)
             ->where('accepted_at', '>=', \App\Support\SchedulerWindow::backlogCutoff())
             ->whereNotNull('driver_id')
-            ->get();
+            ->with('driverProfile.user')
+            ->get()
+            ->reject(fn (Order $order) => $order->driverProfile?->wasInContactSince($cutoff));
 
         if ($staleOrders->isEmpty()) {
             $this->info('No stale orders found.');
@@ -68,19 +75,15 @@ class ReassignStaleOrders extends Command
                         ->lockForUpdate()
                         ->first();
 
-                    if (! $locked) {
+                    // The rider may also have come back into contact.
+                    if (! $locked || $locked->driverProfile?->wasInContactSince($cutoff)) {
                         return false;
                     }
 
                     // Refund the driver's shipping fee hold
                     OrderDriverWalletService::refundDriverOnCancel($locked);
 
-                    // Reset order to pending so it appears in available orders again
-                    $locked->update([
-                        'status'      => 'pending',
-                        'driver_id'   => null,
-                        'accepted_at' => null,
-                    ]);
+                    $locked->returnToPool();
 
                     return true;
                 });
@@ -89,13 +92,15 @@ class ReassignStaleOrders extends Command
                     continue;
                 }
 
+                $dispatch->publish($order->fresh());
+
                 Log::info('Stale order reassigned', [
                     'order_id'   => $order->id,
                     'old_driver' => $driverName,
                     'timeout_min' => $timeoutMinutes,
                 ]);
 
-                $this->line("  ✓ Order #{$order->id} reset to pending (was with {$driverName})");
+                $this->line("  ✓ Order #{$order->id} offered to other riders again (was with {$driverName})");
             } catch (\Throwable $e) {
                 Log::error('Failed to reassign stale order', [
                     'order_id' => $order->id,
