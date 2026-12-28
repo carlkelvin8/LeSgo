@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\DailyReport;
 use App\Services\AdminDataCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -57,6 +58,6 @@ class DataRecordsController extends Controller
                 }
             });
             fclose($output);
-        }, $dataset.'-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, $dataset.'-'.now(DailyReport::TIMEZONE)->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

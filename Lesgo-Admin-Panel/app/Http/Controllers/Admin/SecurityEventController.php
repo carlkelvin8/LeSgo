@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\DailyReport;
 use App\Models\SecurityEvent;
 use App\Traits\SearchEscaping;
 use Illuminate\Http\Request;
@@ -39,7 +40,7 @@ class SecurityEventController extends Controller
         $summary = [
             'open' => SecurityEvent::where('is_resolved', false)->count(),
             'critical' => SecurityEvent::where('is_resolved', false)->where('severity', 'critical')->count(),
-            'resolved_today' => SecurityEvent::where('is_resolved', true)->whereDate('resolved_at', today())->count(),
+            'resolved_today' => SecurityEvent::where('is_resolved', true)->where('resolved_at', '>=', DailyReport::dayBounds(now(DailyReport::TIMEZONE)->toDateString())[0])->count(),
         ];
 
         return view('admin.security-events.index', compact('events', 'summary'));

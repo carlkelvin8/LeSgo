@@ -37,6 +37,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'cache.response' => \App\Http\Middleware\CacheResponse::class,
             'origin' => \App\Http\Middleware\ValidateRequestOrigin::class,
             'registration.active' => \App\Http\Middleware\EnsureRegistrationActive::class,
+            'admin.panel' => \App\Http\Middleware\VerifyAdminPanelSignature::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

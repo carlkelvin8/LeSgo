@@ -58,7 +58,7 @@
                                 @if($p->failure_reason)<div class="text-xs text-red-500 max-w-[200px] truncate" title="{{ $p->failure_reason }}">{{ $p->failure_reason }}</div>@endif
                             @endif
                         </td>
-                        <td class="px-4 py-3 text-xs text-gray-500">{{ $p->created_at->format('M d, Y H:i') }}</td>
+                        <td class="px-4 py-3 text-xs text-gray-500">{{ $p->created_at->inPhilippineTime()->format('M d, Y H:i') }}</td>
                         <td class="px-4 py-3 text-right">
                             <a href="{{ route('admin.mission-rewards.show', $p) }}" class="text-blue-600 hover:text-blue-800 mr-2"><i class="fas fa-eye"></i></a>
                             @if($p->status==='failed')

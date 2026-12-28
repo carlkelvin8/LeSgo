@@ -212,6 +212,8 @@ class ProcessPaymentWebhookJob implements ShouldQueue
 
             if ($status === 'paid') {
                 if ($order && !$wasPaymentReady && $order->isDispatchableToDrivers()) {
+                    // Riders could not see it until now, so their search starts here.
+                    $order->forceFill(['returned_to_pool_at' => now()])->save();
                     app(\App\Services\OrderDispatchService::class)->publish($order);
                 }
 

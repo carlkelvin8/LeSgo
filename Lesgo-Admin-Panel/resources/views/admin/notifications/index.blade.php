@@ -38,7 +38,7 @@
                             <x-status-badge :status="$notification->delivery_status ?? 'pending'" />
                             <p class="mt-1 text-[11px] text-gray-400">{{ $notification->read_at ? 'Read' : 'Unread' }}</p>
                         </td>
-                        <td class="px-6 py-4 text-xs text-gray-500">{{ $notification->created_at->format('M d, Y H:i') }}</td>
+                        <td class="px-6 py-4 text-xs text-gray-500">{{ $notification->created_at->inPhilippineTime()->format('M d, Y H:i') }}</td>
                         <td class="px-6 py-4 text-right"><a href="{{ route('admin.notifications.show', $notification) }}" class="text-blue-600 hover:underline">View</a></td>
                     </tr>
                 @empty

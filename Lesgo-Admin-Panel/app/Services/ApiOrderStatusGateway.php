@@ -27,11 +27,13 @@ class ApiOrderStatusGateway
      */
     public function change(User $admin, Order $order, string $status, ?string $reason = null): array
     {
-        $baseUrl = rtrim((string) config('services.lesgo_api.base_url'), '/');
-        if ($baseUrl === '') {
+        $baseUrl = rtrim(trim((string) config('services.lesgo_api.base_url')), '/');
+        $url = parse_url($baseUrl);
+        if (($url['scheme'] ?? null) !== 'https' || empty($url['host'])
+            || isset($url['user']) || isset($url['query']) || isset($url['fragment'])) {
             return [
                 'ok' => false,
-                'message' => 'Order status changes are not configured. Set LESGO_API_BASE_URL to the API for this environment.',
+                'message' => 'Order status changes are unavailable until the LesGo API URL is configured.',
             ];
         }
 
@@ -41,8 +43,8 @@ class ApiOrderStatusGateway
             'tokenable_id' => $admin->id,
             'name' => self::TOKEN_NAME,
             'token' => hash('sha256', $plain),
-            'abilities' => json_encode(['*']),
-            'expires_at' => now()->addMinutes(5),
+            'abilities' => json_encode(['orders:status']),
+            'expires_at' => now()->addMinute(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -51,6 +53,7 @@ class ApiOrderStatusGateway
             $response = Http::acceptJson()
                 ->asJson()
                 ->withToken($tokenId.'|'.$plain)
+                ->withoutRedirecting()
                 ->connectTimeout(5)
                 ->timeout(20)
                 ->patch($baseUrl.'/v1/orders/'.$order->id.'/status', array_filter([
@@ -64,22 +67,34 @@ class ApiOrderStatusGateway
                 'exception' => $e::class,
             ]);
 
-            return ['ok' => false, 'message' => 'Could not reach the LesGo API. The order was not changed; please try again.'];
+            return ['ok' => false, 'message' => 'Could not confirm the status change. Refresh the order before trying again.'];
         } finally {
-            DB::table('personal_access_tokens')->where('id', $tokenId)->delete();
+            try {
+                DB::table('personal_access_tokens')->where('id', $tokenId)->delete();
+            } catch (\Throwable $exception) {
+                Log::error('Could not remove the expiring order-status token.', [
+                    'token_id' => $tokenId,
+                    'exception' => $exception::class,
+                ]);
+            }
         }
 
-        if ($response->successful() && $response->json('success') !== false) {
+        if ($response->successful() && $response->json('success') === true) {
             return ['ok' => true, 'message' => 'Order status updated successfully.'];
         }
 
-        $message = (string) ($response->json('message') ?: 'The API refused this status change.');
         Log::info('API refused an admin order status change.', [
             'order_id' => $order->id,
             'status' => $status,
             'http_status' => $response->status(),
         ]);
 
-        return ['ok' => false, 'message' => 'Not changed: '.$message];
+        if (in_array($response->status(), [400, 403, 404, 409, 422], true)) {
+            $message = $response->json('message');
+
+            return ['ok' => false, 'message' => 'Not changed: '.(is_string($message) ? $message : 'The API refused this status change.')];
+        }
+
+        return ['ok' => false, 'message' => 'Could not confirm the status change. Refresh the order before trying again.'];
     }
 }

@@ -176,7 +176,8 @@ class RatingReview extends Model
      */
     public function canBeEdited(): bool
     {
-        return $this->created_at->diffInHours(now()) <= 24 && $this->status === 'approved';
+        return $this->created_at->diffInHours(now()) <= 24
+            && in_array($this->status, ['pending', 'approved'], true);
     }
 
     /**

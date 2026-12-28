@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\DailyReport;
 use App\Models\User;
 use App\Traits\SearchEscaping;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -73,7 +75,14 @@ class AdminDataCatalog
         if ($definition['status'] && $request->filled('status')) {
             $query->where($definition['status'], $request->input('status'));
         }
-        if ($definition['date']) {
+        if ($definition['date'] && $this->isTimestamp($definition['date'])) {
+            if ($request->filled('date_from')) {
+                $query->where($definition['date'], '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
+            }
+            if ($request->filled('date_to')) {
+                $query->where($definition['date'], '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
+            }
+        } elseif ($definition['date']) {
             if ($request->filled('date_from')) {
                 $query->whereDate($definition['date'], '>=', $request->input('date_from'));
             }
@@ -100,7 +109,17 @@ class AdminDataCatalog
             return json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
 
+        if ($this->isTimestamp($column) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/', (string) $value)) {
+            return Carbon::parse($value)->inPhilippineTime()->format('Y-m-d H:i:s');
+        }
+
         return (string) $value;
+    }
+
+    /** Moments, stored in UTC. The other date columns hold a plain calendar day. */
+    private function isTimestamp(string $column): bool
+    {
+        return str_ends_with($column, '_at');
     }
 
     private function columns(string $columns): array

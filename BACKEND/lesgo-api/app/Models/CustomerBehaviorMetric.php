@@ -188,13 +188,14 @@ class CustomerBehaviorMetric extends Model
     public static function calculateForCustomer(User $customer, Carbon $date): self
     {
         $orders = Order::where('customer_id', $customer->id)
-            ->whereDate('created_at', '<=', $date)
+            ->where('created_at', '<=', DailyReport::dayBounds($date->toDateString())[1])
             ->get();
 
         $totalOrders = $orders->count();
         $completedOrders = $orders->where('status', 'completed')->count();
         $cancelledOrders = $orders->where('status', 'cancelled')->count();
-        $totalSpent = $orders->where('status', 'completed')->sum('actual_fare');
+        $totalSpent = $orders->where('status', 'completed')
+            ->sum(fn (Order $order) => (float) ($order->actual_fare ?? $order->estimated_fare));
         $averageOrderValue = $completedOrders > 0 ? $totalSpent / $completedOrders : 0;
 
         // Calculate preferred services

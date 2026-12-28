@@ -6,6 +6,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Mime\MimeTypes;
 
 /**
  * Central media storage — all uploads go to Laravel Cloud object storage (S3/R2).
@@ -125,6 +126,18 @@ class MediaStorageService
         self::assertCloudDiskReady();
     }
 
+    /**
+     * Extension that matches the file's contents. The sender's file name is only kept when it
+     * agrees with them: files are public, so a picture named "x.html" would open as a web page.
+     */
+    public static function extensionFor(UploadedFile $file): string
+    {
+        $named = strtolower($file->getClientOriginalExtension());
+        $possible = MimeTypes::getDefault()->getExtensions((string) $file->getMimeType());
+
+        return in_array($named, $possible, true) ? $named : ($possible[0] ?? 'bin');
+    }
+
     public static function storeUploadedFile(
         UploadedFile $file,
         string $directory,
@@ -133,8 +146,7 @@ class MediaStorageService
         self::assertCloudDiskReady();
 
         $disk = self::resolveMediaDisk();
-        $extension = $file->getClientOriginalExtension() ?: 'bin';
-        $filename = $storedName ?? (Str::uuid()->toString().'.'.strtolower($extension));
+        $filename = $storedName ?? (Str::uuid()->toString().'.'.self::extensionFor($file));
 
         try {
             $path = $file->storeAs($directory, $filename, [

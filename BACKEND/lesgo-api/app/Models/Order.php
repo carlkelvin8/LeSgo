@@ -15,6 +15,15 @@ class Order extends Model
 
     public const TERMINAL_STATUSES = ['completed', 'cancelled'];
 
+    /** Statuses an order goes through while a rider is working on it. */
+    public const RIDER_HELD_STATUSES = [
+        'accepted',
+        'ready_for_pickup',
+        'driver_arrived_at_pickup',
+        'in_progress',
+        'picked_up',
+    ];
+
     public const DRIVER_DISPATCHABLE_STATUSES = [
         'pending',
         'searching_driver',
@@ -80,6 +89,9 @@ class Order extends Model
         'meta',
     ];
 
+    /** Request bookkeeping; no app needs it. */
+    protected $hidden = ['idempotency_key', 'idempotency_hash'];
+
     protected $casts = [
         'scheduled_at' => 'datetime',
         'scheduled_delivery_time' => 'datetime',  // Customer's preferred delivery time
@@ -90,6 +102,7 @@ class Order extends Model
         'picked_up_at' => 'datetime',
         'completed_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'returned_to_pool_at' => 'datetime',
         'proof_uploaded_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
@@ -138,19 +151,38 @@ class Order extends Model
                     ->orWhere('payment_method', 'cash')
                     ->orWhere('payment_status', 'paid');
             })
-            ->where(function ($scheduleQuery) {
-                $scheduleQuery->whereNull('scheduled_at')
-                    ->orWhere('scheduled_at', '<=', now());
-            })
-            ->where(function ($scheduleQuery) {
-                $scheduleQuery->whereNull('scheduled_delivery_time')
-                    ->orWhere('scheduled_delivery_time', '<=', now());
-            })
+            ->due()
             ->where(function ($metaQuery) {
                 $metaQuery->whereNull('meta')
                     ->orWhereNull('meta->manual_assignment')
                     ->orWhere('meta->manual_assignment', false);
             });
+    }
+
+    /** Orders whose scheduled time, if they have one, has come. */
+    public function scopeDue($query)
+    {
+        foreach (['scheduled_at', 'scheduled_delivery_time'] as $time) {
+            $query->where(fn ($q) => $q->whereNull($time)->orWhere($time, '<=', now()));
+        }
+
+        return $query;
+    }
+
+    /**
+     * Orders whose search for a rider began before $cutoff. It begins when riders
+     * can first take the order, not when it was placed: once it is due, released
+     * by the scheduler, paid online, or given up by its rider.
+     */
+    public function scopeUnclaimedSince($query, \DateTimeInterface $cutoff)
+    {
+        $query->where('created_at', '<', $cutoff);
+
+        foreach (['returned_to_pool_at', 'scheduled_at', 'scheduled_delivery_time'] as $start) {
+            $query->where(fn ($q) => $q->whereNull($start)->orWhere($start, '<', $cutoff));
+        }
+
+        return $query;
     }
 
     public function scopeForCustomer($query, int $customerId)
@@ -210,6 +242,44 @@ class Order extends Model
         $meta = is_array($this->meta) ? $this->meta : [];
 
         return empty($meta['manual_assignment']);
+    }
+
+    /**
+     * Take the rider off this order and offer it to the others again. Refund the
+     * rider's hold first, and publish the order once the transaction commits.
+     */
+    public function returnToPool(): void
+    {
+        $this->driver_id = null;
+        $this->accepted_at = null;
+        $this->driver_arrived_at_pickup = null;
+        $this->in_progress_at = null;
+        // The next rider starts from the customer's quote, not from this rider's trip.
+        $this->actual_distance_m = null;
+        $this->actual_fare = null;
+        // Shares are recalculated for whoever accepts next (columns are NOT NULL).
+        $this->driver_share = 0;
+        $this->platform_share = 0;
+        $this->status = $this->partner_id
+            ? ($this->ready_for_pickup_at ? 'ready_for_pickup' : 'searching_driver')
+            : 'pending';
+        $this->returned_to_pool_at = now();
+        $this->save();
+    }
+
+    /**
+     * Whether the store or the rider already got their money. Stays true if the order is
+     * reopened, because the money is not taken back then. An order that was never completed
+     * can only have these marks from the order it was copied from.
+     */
+    public function hasSettledPayouts(): bool
+    {
+        $meta = is_array($this->meta) ? $this->meta : [];
+
+        return $this->completed_at !== null
+            && (! empty($meta['merchant_settled'])
+                || ! empty($meta['driver_settled'])
+                || ! empty($meta['driver_hold_adjusted']));
     }
 
     public function customer()

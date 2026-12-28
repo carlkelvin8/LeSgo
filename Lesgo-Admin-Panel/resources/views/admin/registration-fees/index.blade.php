@@ -80,7 +80,7 @@
                         <td class="px-4 py-3 font-semibold">₱{{ number_format($f->amount,2) }}</td>
                         <td class="px-4 py-3">
                             <span class="px-2 py-1 text-xs rounded-full {{ $f->payment_status==='paid' ? 'bg-green-100 text-green-700' : ($f->payment_status==='waived' ? 'bg-purple-100 text-purple-700' : ($f->payment_status==='pending' ? 'bg-blue-100 text-blue-700' : ($f->payment_status==='failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'))) }}">{{ ucfirst($f->payment_status) }}</span>
-                            @if($f->payment_date)<div class="text-xs text-gray-400">{{ $f->payment_date->format('M d, Y') }}</div>@endif
+                            @if($f->payment_date)<div class="text-xs text-gray-400">{{ $f->payment_date->inPhilippineTime()->format('M d, Y') }}</div>@endif
                         </td>
                         <td class="px-4 py-3">
                             <span class="px-2 py-1 text-xs rounded-full {{ $f->application_status==='approved' ? 'bg-green-100 text-green-700' : ($f->application_status==='rejected' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700') }}">{{ ucfirst($f->application_status) }}</span>

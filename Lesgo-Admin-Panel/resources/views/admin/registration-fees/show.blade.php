@@ -18,10 +18,10 @@
             <div><span class="text-gray-500">PayMongo Reference:</span> <span class="font-mono text-xs break-all">{{ $fee->paymongo_reference }}</span></div>
             <div><span class="text-gray-500">Checkout ID:</span> <span class="font-mono text-xs break-all">{{ $fee->paymongo_checkout_id ?? '—' }}</span></div>
             <div><span class="text-gray-500">Checkout URL:</span> @if($fee->checkout_url)<a href="{{ $fee->checkout_url }}" target="_blank" class="text-blue-600 hover:underline text-xs break-all">{{ $fee->checkout_url }}</a>@else — @endif</div>
-            <div><span class="text-gray-500">Payment Date:</span> {{ $fee->payment_date?->format('Y-m-d H:i:s') ?? '—' }}</div>
-            <div><span class="text-gray-500">Waiver:</span> @if($fee->isWaived()) {{ $fee->waived_at?->format('Y-m-d H:i:s') }} by {{ $fee->waivedBy?->name ?? 'Admin #'.$fee->waived_by }} @if($fee->waiver_reason) — {{ $fee->waiver_reason }} @endif @else — @endif</div>
-            <div><span class="text-gray-500">Approved At:</span> {{ $fee->approved_at?->format('Y-m-d H:i:s') ?? '—' }} @if($fee->approver) by {{ $fee->approver->name }} @endif</div>
-            <div><span class="text-gray-500">Activated At:</span> {{ $fee->activated_at?->format('Y-m-d H:i:s') ?? '—' }}</div>
+            <div><span class="text-gray-500">Payment Date:</span> {{ $fee->payment_date?->inPhilippineTime()->format('Y-m-d H:i:s') ?? '—' }}</div>
+            <div><span class="text-gray-500">Waiver:</span> @if($fee->isWaived()) {{ $fee->waived_at?->inPhilippineTime()->format('Y-m-d H:i:s') }} by {{ $fee->waivedBy?->name ?? 'Admin #'.$fee->waived_by }} @if($fee->waiver_reason) — {{ $fee->waiver_reason }} @endif @else — @endif</div>
+            <div><span class="text-gray-500">Approved At:</span> {{ $fee->approved_at?->inPhilippineTime()->format('Y-m-d H:i:s') ?? '—' }} @if($fee->approver) by {{ $fee->approver->name }} @endif</div>
+            <div><span class="text-gray-500">Activated At:</span> {{ $fee->activated_at?->inPhilippineTime()->format('Y-m-d H:i:s') ?? '—' }}</div>
             @if($fee->failure_reason)<div class="col-span-2"><span class="text-gray-500">Failure Reason:</span> <span class="text-red-600">{{ $fee->failure_reason }}</span></div>@endif
             @if($fee->is_grandfathered)<div class="col-span-2"><span class="px-2 py-1 text-xs rounded-full bg-gray-100 text-gray-600">Grandfathered account (active before fee enforcement)</span></div>@endif
         </div>

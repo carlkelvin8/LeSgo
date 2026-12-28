@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateOrderStatusRequest;
+use App\Models\DailyReport;
 use App\Models\Order;
-use App\Models\OrderTrackingEvent;
+use App\Services\ApiOrderStatusGateway;
 use App\Support\CsvFormatter;
 use App\Traits\SearchEscaping;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class OrderController extends Controller
@@ -42,11 +42,11 @@ class OrderController extends Controller
         }
 
         if ($request->filled('date_from')) {
-            $query->where('created_at', '>=', $request->date_from);
+            $query->where('created_at', '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('created_at', '<=', $request->date_to.' 23:59:59');
+            $query->where('created_at', '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
         }
 
         // The longest-waiting booking comes first when clearing the backlog.
@@ -63,48 +63,19 @@ class OrderController extends Controller
         return view('admin.orders.show', compact('order'));
     }
 
-    public function updateStatus(UpdateOrderStatusRequest $request, Order $order)
+    public function updateStatus(UpdateOrderStatusRequest $request, Order $order, ApiOrderStatusGateway $gateway)
     {
         $validated = $request->validated();
+        $status = $validated['status'];
+        $result = $gateway->change($request->user(), $order, $status, $validated['cancel_reason'] ?? null);
+        $redirect = redirect()->route('admin.orders.show', $order);
 
-        $statusTimestamps = [
-            'accepted' => 'accepted_at',
-            'picked_up' => 'picked_up_at',
-            'completed' => 'completed_at',
-            'cancelled' => 'cancelled_at',
-        ];
-
-        $update = ['status' => $validated['status']];
-
-        if (isset($statusTimestamps[$validated['status']])) {
-            $update[$statusTimestamps[$validated['status']]] = now();
+        if (! $result['ok']) {
+            return $redirect->withErrors(['status' => $result['message']])->withInput();
         }
 
-        if ($validated['status'] === 'cancelled' && ! empty($validated['cancel_reason'])) {
-            $update['cancel_reason'] = $validated['cancel_reason'];
-        }
-
-        $previousStatus = $order->status;
-
-        DB::transaction(function () use ($order, $update, $validated, $previousStatus) {
-            $order->update($update);
-
-            OrderTrackingEvent::create([
-                'order_id' => $order->id,
-                'user_id' => auth()->id(),
-                'event_type' => 'order_status_changed',
-                'event_title' => 'Status changed to '.str_replace('_', ' ', $validated['status']),
-                'event_description' => "Admin changed the order status from {$previousStatus} to {$validated['status']}.",
-                'event_category' => 'order',
-                'metadata' => ['from' => $previousStatus, 'to' => $validated['status']],
-                'is_visible_to_customer' => true,
-                'is_milestone' => in_array($validated['status'], ['accepted', 'picked_up', 'completed', 'cancelled'], true),
-                'event_time' => now(),
-            ]);
-        });
-
-        return redirect()->route('admin.orders.show', $order)
-            ->with('success', 'Order status updated successfully.');
+        // The API has already recorded the change in the order's timeline.
+        return $redirect->with('success', $result['message']);
     }
 
     public function uploadProof(Request $request, Order $order)
@@ -151,16 +122,16 @@ class OrderController extends Controller
         }
 
         if ($request->filled('date_from')) {
-            $query->where('created_at', '>=', $request->date_from);
+            $query->where('created_at', '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('created_at', '<=', $request->date_to.' 23:59:59');
+            $query->where('created_at', '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
         }
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="orders_export_'.now()->format('Y-m-d_His').'.csv"',
+            'Content-Disposition' => 'attachment; filename="orders_export_'.now(DailyReport::TIMEZONE)->format('Y-m-d_His').'.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -178,7 +149,7 @@ class OrderController extends Controller
                         CsvFormatter::cell($order->status),
                         CsvFormatter::cell($order->payment_status),
                         $order->actual_fare ?? $order->estimated_fare,
-                        $order->created_at->format('Y-m-d H:i:s'),
+                        $order->created_at->inPhilippineTime()->format('Y-m-d H:i:s'),
                     ]);
                 }
             });

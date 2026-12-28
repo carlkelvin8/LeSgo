@@ -14,10 +14,10 @@
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Status</span><x-status-badge status="{{ $payment->status }}" /></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Provider</span><span>{{ $payment->provider ?? 'N/A' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Reference</span><span>{{ $payment->provider_reference ?? 'N/A' }}</span></div>
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Paid At</span><span>{{ $payment->paid_at ? $payment->paid_at->format('M d, Y H:i') : '—' }}</span></div>
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Paid At</span><span>{{ $payment->paid_at ? $payment->paid_at->inPhilippineTime()->format('M d, Y H:i') : '—' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Refunded</span><span>₱{{ number_format($payment->refunded_amount, 2) }} / ₱{{ number_format($payment->amount, 2) }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Reconciliation</span><span>{{ ucfirst(str_replace('_', ' ', $payment->reconciliation_status ?? 'unreconciled')) }}</span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Created</span><span>{{ $payment->created_at->format('M d, Y H:i') }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Created</span><span>{{ $payment->created_at->inPhilippineTime()->format('M d, Y H:i') }}</span></div>
         </div>
     </div>
 

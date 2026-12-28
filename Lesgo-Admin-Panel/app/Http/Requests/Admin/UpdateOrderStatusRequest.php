@@ -16,8 +16,8 @@ class UpdateOrderStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => 'required|in:pending,accepted,driver_arrived,in_progress,picked_up,completed,cancelled',
-            'cancel_reason' => 'required_if:status,cancelled|nullable|string|max:1000',
+            'status' => 'required|in:pending,driver_arrived_at_pickup,in_progress,picked_up,completed,cancelled',
+            'cancel_reason' => 'required_if:status,cancelled|nullable|string|max:255',
         ];
     }
 }

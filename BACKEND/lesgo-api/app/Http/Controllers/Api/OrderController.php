@@ -11,11 +11,14 @@ use App\Jobs\NotifyDriverAssignedJob;
 use App\Jobs\SendOrderConfirmationJob;
 use App\Jobs\SendRatingReminderJob;
 use App\Models\Address;
+use App\Models\DriverProfile;
 use App\Models\Order;
 use App\Models\MenuItem;
+use App\Models\OrderTrackingEvent;
 use App\Models\Partner;
 use App\Models\PartnerBranch;
 use App\Models\Service;
+use App\Models\User;
 use App\Services\FareCalculatorService;
 use App\Services\IdentityVerificationService;
 use App\Services\MerchantCustomerSafetyService;
@@ -23,6 +26,7 @@ use App\Services\MediaStorageService;
 use App\Services\MenuItemOptionsHelper;
 use App\Services\OrderCancellationService;
 use App\Services\OrderDriverWalletService;
+use App\Services\OrderIdempotency;
 use App\Services\OrderWalletPaymentService;
 use App\Services\RealtimeService;
 use App\Services\RiderCommissionService;
@@ -30,12 +34,47 @@ use App\Services\VoucherService;
 use App\Services\WalletService;
 use App\Services\WalletValidationService;
 use App\Support\Realtime;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class OrderController extends Controller
 {
+    /** Order details a customer may set when booking; the rest of meta is written by the server. */
+    private const BOOKING_META_KEYS = [
+        'special_instructions', 'manual_assignment',
+        'restaurant_name', 'restaurants', 'order_type',
+        'items', 'vehicle_type', 'passenger_name', 'distance_km',
+        'duration_seconds', 'item_description', 'item_weight',
+    ];
+
+    private const STATUS_RESPONSE_RELATIONS = [
+        'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
+        'partner:id,name',
+        'driverProfile:id,user_id,status,rating,plate_number,vehicle_type',
+        'driverProfile.user:id,name,email,phone_number,profile_picture,profile_photo_url',
+        'service:id,name,code',
+        'pickupAddress:id,address_line1,latitude,longitude',
+        'dropoffAddress:id,address_line1,latitude,longitude',
+        'payments:id,order_id,amount,status,method,paid_at',
+    ];
+
+    private const CREATED_RELATIONS = [
+        'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
+        'service:id,name,code,icon_url',
+        'lesbuyItems',
+        'payments:id,order_id,amount,status,method',
+    ];
+
+    private const REORDERED_RELATIONS = [
+        'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
+        'partner:id,name',
+        'service:id,name,code,icon_url',
+        'lesbuyItems',
+    ];
+
     public function __construct(
         private RealtimeService $realtimeService,
         private FareCalculatorService $fareCalculator
@@ -163,6 +202,14 @@ class OrderController extends Controller
     {
         $data = $request->validated();
         $user = $request->user();
+
+        // Before any other check: a repeat must get its booking back even if the
+        // store has closed or the wallet has been charged since.
+        $idempotency = OrderIdempotency::fromRequest($request, $user, $data);
+        if ($replay = $this->replayedOrder($idempotency, self::CREATED_RELATIONS, 'Order created successfully')) {
+            return $replay;
+        }
+
         $service = Service::findOrFail($data['service_id']);
 
         if (! $service->is_active) {
@@ -253,8 +300,12 @@ class OrderController extends Controller
             (float) $data['dropoff']['lng']
         );
 
-        if (empty($data['estimated_distance_m']) || $data['estimated_distance_m'] < 1) {
-            $data['estimated_distance_m'] = (int) round($straightLineDistanceM);
+        // LesRide refuses a claimed distance that is too short (below).
+        if (empty($data['estimated_distance_m']) || $serviceCode !== 'LESRIDE') {
+            $data['estimated_distance_m'] = FareCalculatorService::billableDistanceM(
+                (float) ($data['estimated_distance_m'] ?? 0),
+                $straightLineDistanceM
+            );
         }
 
         // A trip beyond the service range must be refused, not silently clamped
@@ -326,13 +377,7 @@ class OrderController extends Controller
         $itemSubtotal = round($itemSubtotal, 2);
 
         $distanceKm = $data['estimated_distance_m'] / 1000;
-        $allowedMetaKeys = [
-            'special_instructions', 'manual_assignment',
-            'restaurant_name', 'restaurants', 'order_type',
-            'items', 'vehicle_type', 'passenger_name', 'distance_km',
-            'duration_seconds', 'item_description', 'item_weight',
-        ];
-        $meta = array_intersect_key($request->input('meta') ?? [], array_flip($allowedMetaKeys));
+        $meta = array_intersect_key($request->input('meta') ?? [], array_flip(self::BOOKING_META_KEYS));
         if ($serviceCode === 'LESRIDE') {
             $meta['vehicle_type'] = 'tricycle';
             $meta['passenger_name'] = $data['passenger_name'] ?? $user->name;
@@ -373,7 +418,7 @@ class OrderController extends Controller
                 : 'pending';
 
         try {
-            $order = DB::transaction(function () use ($user, $data, $fareBreakdown, $meta, $saveAddresses, $voucherService, $branch, $initialStatus) {
+            $order = DB::transaction(function () use ($user, $data, $fareBreakdown, $meta, $saveAddresses, $voucherService, $branch, $initialStatus, $idempotency) {
                 $pickupAddressId = null;
                 $dropoffAddressId = null;
 
@@ -406,7 +451,7 @@ class OrderController extends Controller
                     $dropoffAddressId = $dropoffAddress->id;
                 }
 
-                $order = Order::create([
+                $order = (new Order)->forceFill($idempotency->columns())->fill([
                     'customer_id' => $user->id,
                     'partner_id' => $data['partner_id'] ?? null,
                     'partner_branch_id' => $branch?->id,
@@ -441,6 +486,7 @@ class OrderController extends Controller
                     'payment_status' => 'pending',
                     'meta' => $meta ?: null,
                 ]);
+                $order->save();
 
                 if (! empty($data['items'])) {
                     foreach ($data['items'] as $item) {
@@ -487,16 +533,16 @@ class OrderController extends Controller
 
                 return $order;
             });
+        } catch (UniqueConstraintViolationException $e) {
+            // The same booking arrived twice at once and the other request won.
+            return $this->replayedOrder($idempotency, self::CREATED_RELATIONS, 'Order created successfully') ?? throw $e;
+        } catch (QueryException $e) {
+            throw $e; // Also a RuntimeException, but its message is SQL.
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 422);
         }
 
-        $order->load([
-            'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
-            'service:id,name,code,icon_url',
-            'lesbuyItems',
-            'payments:id,order_id,amount,status,method',
-        ]);
+        $order->load(self::CREATED_RELATIONS);
 
         // Bust the order list cache for this customer
         // cache bust removed
@@ -557,9 +603,21 @@ class OrderController extends Controller
             'service:id,name,code,icon_url',
             'lesbuyItems:id,order_id,menu_item_id,name,quantity,unit,notes,selected_options,estimated_price,actual_price,image_url',
             'payments:id,order_id,amount,status,method,paid_at',
-        ]);
+        ])->loadExists('reviews');
 
         return $this->success($order);
+    }
+
+    /** The answer to a booking that was already made, or null when it is new. */
+    private function replayedOrder(OrderIdempotency $idempotency, array $relations, string $message): ?JsonResponse
+    {
+        $existing = $idempotency->existingOrder();
+        if (($refusal = $idempotency->refusal($existing)) !== null) {
+            return $this->error($refusal, 422);
+        }
+
+        return $existing === null ? null : $this->created($existing->load($relations), $message)
+            ->header('Idempotency-Replayed', 'true');
     }
 
     /**
@@ -571,6 +629,11 @@ class OrderController extends Controller
 
         if ((int) $order->customer_id !== (int) $user->id) {
             return $this->error('Forbidden', 403);
+        }
+
+        $idempotency = OrderIdempotency::fromRequest($request, $user, ['reorder_of' => (int) $order->id]);
+        if ($replay = $this->replayedOrder($idempotency, self::REORDERED_RELATIONS, 'Order reordered successfully')) {
+            return $replay;
         }
 
         if (! in_array($order->status, ['completed', 'cancelled'], true)) {
@@ -637,9 +700,9 @@ class OrderController extends Controller
             }
         }
 
-        $reorderMeta = array_merge($order->meta ?? [], [
-            'reordered_from_order_id' => $order->id,
-        ]);
+        // Only the booking details: the old order's payouts and rider records are not this order's.
+        $reorderMeta = array_intersect_key($order->meta ?? [], array_flip(self::BOOKING_META_KEYS));
+        $reorderMeta['reordered_from_order_id'] = $order->id;
         if ($branch) {
             $reorderMeta['branch'] = $branch->toOrderSnapshot();
         }
@@ -698,9 +761,10 @@ class OrderController extends Controller
             $reorderMeta,
             $branchId,
             $paymentMethod,
-            $initialStatus
+            $initialStatus,
+            $idempotency
         ) {
-            $duplicate = Order::create([
+            $duplicate = (new Order)->forceFill($idempotency->columns())->fill([
                 'customer_id' => $user->id,
                 'partner_id' => $order->partner_id,
                 'partner_branch_id' => $branchId,
@@ -732,6 +796,7 @@ class OrderController extends Controller
                 'payment_status' => 'pending',
                 'meta' => $reorderMeta,
             ]);
+            $duplicate->save();
 
             foreach ($order->lesbuyItems as $item) {
                 $duplicate->lesbuyItems()->create([
@@ -759,16 +824,15 @@ class OrderController extends Controller
 
         try {
             $newOrder = DB::transaction($createCopy);
+        } catch (UniqueConstraintViolationException $e) {
+            return $this->replayedOrder($idempotency, self::REORDERED_RELATIONS, 'Order reordered successfully') ?? throw $e;
+        } catch (QueryException $e) {
+            throw $e; // Also a RuntimeException, but its message is SQL.
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 422);
         }
 
-        $newOrder->load([
-            'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
-            'partner:id,name',
-            'service:id,name,code,icon_url',
-            'lesbuyItems',
-        ]);
+        $newOrder->load(self::REORDERED_RELATIONS);
 
         SendOrderConfirmationJob::dispatch($newOrder)->onQueue('notifications');
 
@@ -848,6 +912,8 @@ class OrderController extends Controller
             // Match automatic assignment lock order to serialize concurrent accepts.
             if ($request->user()->isDriver()) {
                 $request->user()->driverProfile()->lockForUpdate()->first();
+            } elseif ($request->user()->isAdmin() && $order->driver_id) {
+                DriverProfile::whereKey($order->driver_id)->lockForUpdate()->first();
             }
             $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
             $response = $this->updateLockedStatus($request, $lockedOrder);
@@ -876,8 +942,43 @@ class OrderController extends Controller
         $data = $request->validated();
         $previousStatus = strtolower((string) $order->status);
 
+        // First, so that completing settles shares and payouts on the final fare.
+        // A cancelled or released booking keeps its quote for the next rider.
+        if (isset($data['actual_distance_m']) && ($data['status'] ?? null) !== 'cancelled'
+            && ($refusal = $this->applyActualDistance($user, $order, (int) $data['actual_distance_m'])) !== null) {
+            return $refusal;
+        }
+
         if (isset($data['status'])) {
             $newStatus = $data['status'];
+
+            // A repeated accept (lost response, double tap, or an automatic
+            // assignment that got there first) already has what it asks for.
+            if ($newStatus === 'accepted' && $user->isDriver()
+                && $order->driver_id !== null
+                && (int) $order->driver_id === (int) $user->driverProfile?->id
+                && in_array($previousStatus, Order::RIDER_HELD_STATUSES, true)) {
+                return $this->success(
+                    $order->load(self::STATUS_RESPONSE_RELATIONS),
+                    'You already have this booking.'
+                );
+            }
+
+            if ($user->isAdmin() && $newStatus === 'cancelled' && $previousStatus === 'cancelled' && ! isset($data['payment_status'])) {
+                return $this->success($order->load(self::STATUS_RESPONSE_RELATIONS), 'This order is already cancelled.');
+            }
+
+            if ($user->isAdmin() && ($refusal = $this->adminStatusRefusal($order, $previousStatus, $newStatus)) !== null) {
+                return $this->error($refusal, 409);
+            }
+
+            // Reopening a finished order must not give its rider a second one.
+            if ($user->isAdmin() && $order->driver_id !== null
+                && in_array($previousStatus, Order::TERMINAL_STATUSES, true)
+                && ! in_array($newStatus, Order::TERMINAL_STATUSES, true)
+                && Order::forDriver((int) $order->driver_id)->active()->whereKeyNot($order->id)->exists()) {
+                return $this->error('This order\'s rider already has another active booking.', 409);
+            }
 
             if ($newStatus === 'accepted' && $user->isDriver()) {
                 if (! $order->isDispatchableToDrivers()) {
@@ -907,6 +1008,12 @@ class OrderController extends Controller
 
             if (! $this->isStatusChangeAllowed($user, $order, $newStatus)) {
                 return $this->error('Status change not allowed for your role or current order state.', 403);
+            }
+
+            // An admin reopened it after it was completed. Cancelling or leaving it now would return
+            // money that already went to the store, the rider or LeSgo.
+            if ($newStatus === 'cancelled' && ! $user->isAdmin() && $order->completed_at !== null) {
+                return $this->error('This order was already completed and paid out, so it cannot be cancelled. Please contact support.', 409);
             }
 
             if ($newStatus === 'picked_up' && $user->isDriver() && $order->partner_id && ! $order->ready_for_pickup_at) {
@@ -1063,61 +1170,12 @@ class OrderController extends Controller
             $order->cancel_reason = $data['cancel_reason'];
         }
 
-        if (isset($data['actual_distance_m'])) {
-            if (! $user->isDriver() && ! $user->isAdmin()) {
-                return $this->error('Only driver/admin can set actual distance.', 403);
-            }
-
-            if ($user->isDriver()) {
-                $driverProfileId = optional($user->driverProfile)->id;
-                if (! $driverProfileId || (int) $order->driver_id !== (int) $driverProfileId) {
-                    return $this->error('You can only update your own assigned order.', 403);
-                }
-            }
-
-            // A route can never be shorter than the straight line between pickup
-            // and dropoff. Without this floor a rider could report a tiny
-            // distance and get most of the platform-fee hold refunded.
-            $order->actual_distance_m = max(
-                (int) $data['actual_distance_m'],
-                $this->straightLineDistanceM($order)
-            );
-            $order->loadMissing('service');
-
-            if ($order->service) {
-                $serviceCode = strtoupper((string) ($order->service->code ?? 'LESGO'));
-                $distanceKm = $order->actual_distance_m / 1000;
-                // Same calculator as the quote, so the admin's per-km rates apply
-                // to the final fare too. Item value comes from the stored items,
-                // never from client-supplied metadata.
-                $orderValue = in_array($serviceCode, ['LESBUY', 'LESEAT'], true)
-                    ? (float) $order->lesbuyItems()
-                        ->selectRaw('COALESCE(SUM(COALESCE(actual_price, estimated_price, 0) * quantity), 0) as aggregate')
-                        ->value('aggregate')
-                    : 0.0;
-                $fareBreakdown = $this->fareCalculator->calculate(
-                    $order->service,
-                    $distanceKm,
-                    $orderValue,
-                    (float) ($order->estimated_weight_kg ?? 0)
-                );
-                $fareBreakdown = $this->fareCalculator->applyEstimateSafetyCap($fareBreakdown, $serviceCode);
-                $order->actual_fare = $fareBreakdown['total'];
-            }
-        }
-
         $order->save();
+        if ($user->isAdmin() && isset($data['status']) && $order->status !== $previousStatus) {
+            $this->recordAdminStatusChange($order, $user, $previousStatus);
+        }
         $order->refresh();
-        $order->load([
-            'customer:id,name,email,phone_number,profile_picture,profile_photo_url',
-            'partner:id,name',
-            'driverProfile:id,user_id,status,rating,plate_number,vehicle_type',
-            'driverProfile.user:id,name,email,phone_number,profile_picture,profile_photo_url',
-            'service:id,name,code',
-            'pickupAddress:id,address_line1,latitude,longitude',
-            'dropoffAddress:id,address_line1,latitude,longitude',
-            'payments:id,order_id,amount,status,method,paid_at',
-        ]);
+        $order->load(self::STATUS_RESPONSE_RELATIONS);
 
         // Bust caches for all parties that can see this order
         // cache bust removed
@@ -1294,6 +1352,49 @@ class OrderController extends Controller
         }
 
         return $this->canViewOrder($user, $order) || $user->isDriver();
+    }
+
+    /** Why an admin may not make this change, or null. Each case would lose someone money or strand a rider. */
+    private function adminStatusRefusal(Order $order, string $previousStatus, string $newStatus): ?string
+    {
+        if ($previousStatus === 'cancelled' && $newStatus !== 'cancelled') {
+            return 'A cancelled order cannot be reopened: its payments were already returned. The customer can book again.';
+        }
+
+        if ($newStatus === 'cancelled' && $this->isPaidOut($order)) {
+            return 'This order cannot be cancelled: the store or rider was already paid for it.';
+        }
+
+        if (in_array($newStatus, ['pending', 'searching_driver'], true) && $order->driver_id !== null) {
+            return 'A rider still has this order, so it cannot go back to waiting for one. The rider can leave it in their app, or you can cancel it.';
+        }
+
+        return null;
+    }
+
+    /** Stays true if the order is reopened, because the money is not taken back then. */
+    private function isPaidOut(Order $order): bool
+    {
+        $riderCollectedCash = in_array(strtolower((string) ($order->payment_method ?? 'cash')), ['cash', 'cod'], true)
+            && strtolower((string) $order->payment_status) === 'paid';
+
+        return $riderCollectedCash || $order->hasSettledPayouts();
+    }
+
+    private function recordAdminStatusChange(Order $order, User $admin, string $previousStatus): void
+    {
+        OrderTrackingEvent::create([
+            'order_id' => $order->id,
+            'user_id' => $admin->id,
+            'event_type' => 'order_status_changed',
+            'event_title' => 'Status changed to '.str_replace('_', ' ', $order->status),
+            'event_description' => "Admin changed the order status from {$previousStatus} to {$order->status}.",
+            'event_category' => 'order',
+            'metadata' => ['from' => $previousStatus, 'to' => $order->status],
+            'is_visible_to_customer' => true,
+            'is_milestone' => in_array($order->status, ['accepted', 'picked_up', 'completed', 'cancelled'], true),
+            'event_time' => now(),
+        ]);
     }
 
     private function isStatusChangeAllowed($user, Order $order, string $newStatus): bool
@@ -1523,21 +1624,69 @@ class OrderController extends Controller
             'updated_at' => now(),
         ]);
 
-        $order->driver_id = null;
-        $order->accepted_at = null;
-        $order->driver_arrived_at_pickup = null;
-        $order->in_progress_at = null;
-        // Shares are recalculated for whoever accepts next (columns are NOT NULL).
-        $order->driver_share = 0;
-        $order->platform_share = 0;
-        $order->status = $order->partner_id
-            ? ($order->ready_for_pickup_at ? 'ready_for_pickup' : 'searching_driver')
-            : 'pending';
-        $order->save();
+        $order->returnToPool();
 
         app(\App\Services\OrderDispatchService::class)->publish($order->fresh());
 
         return $this->success($order->fresh(), 'You left this booking. It was passed to other riders.');
+    }
+
+    /**
+     * Reprice the order for the distance that was really travelled.
+     *
+     * A rider's report can lower the fare but never raise it above the quote: the customer agreed
+     * to the quote, and online payments collected only that, so anything above it would be paid
+     * out of LeSgo's own money.
+     */
+    private function applyActualDistance($user, Order $order, int $reportedM): ?JsonResponse
+    {
+        if (! $user->isDriver() && ! $user->isAdmin()) {
+            return $this->error('Only driver/admin can set actual distance.', 403);
+        }
+
+        if (! $user->isAdmin()) {
+            $driverProfileId = optional($user->driverProfile)->id;
+            if (! $driverProfileId || (int) $order->driver_id !== (int) $driverProfileId) {
+                return $this->error('You can only update your own assigned order.', 403);
+            }
+            if (in_array(strtolower((string) $order->status), Order::TERMINAL_STATUSES, true)) {
+                return $this->error('This order is already finished.', 409);
+            }
+            if (strtolower((string) $order->status) !== 'picked_up') {
+                return $this->error('Pick up the order before reporting the distance.', 409);
+            }
+        }
+
+        // A route can never be shorter than the straight line between pickup
+        // and dropoff. Without this floor a rider could report a tiny
+        // distance and get most of the platform-fee hold refunded.
+        $order->actual_distance_m = max($reportedM, $this->straightLineDistanceM($order));
+        $order->loadMissing('service');
+        if (! $order->service) {
+            return null;
+        }
+
+        $serviceCode = strtoupper((string) ($order->service->code ?? 'LESGO'));
+        // Same calculator as the quote, so the admin's per-km rates apply
+        // to the final fare too. Item value comes from the stored items,
+        // never from client-supplied metadata.
+        $orderValue = in_array($serviceCode, ['LESBUY', 'LESEAT'], true)
+            ? (float) $order->lesbuyItems()
+                ->selectRaw('COALESCE(SUM(COALESCE(actual_price, estimated_price, 0) * quantity), 0) as aggregate')
+                ->value('aggregate')
+            : 0.0;
+        $fareBreakdown = $this->fareCalculator->calculate(
+            $order->service,
+            $order->actual_distance_m / 1000,
+            $orderValue,
+            (float) ($order->estimated_weight_kg ?? 0)
+        );
+        $fare = (float) $this->fareCalculator->applyEstimateSafetyCap($fareBreakdown, $serviceCode)['total'];
+        $order->actual_fare = ! $user->isAdmin() && $order->estimated_fare !== null
+            ? min($fare, (float) $order->estimated_fare)
+            : $fare;
+
+        return null;
     }
 
     private function straightLineDistanceM(Order $order): int

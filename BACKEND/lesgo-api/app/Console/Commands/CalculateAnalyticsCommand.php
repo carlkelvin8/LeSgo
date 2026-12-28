@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\CalculateDailyAnalyticsJob;
+use App\Models\DailyReport;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 
@@ -17,8 +18,8 @@ class CalculateAnalyticsCommand extends Command
 
     public function handle(): int
     {
-        $date = $this->option('date') ? Carbon::parse($this->option('date')) : Carbon::yesterday();
-        $days = (int) $this->option('days', 1);
+        $date = Carbon::parse($this->option('date') ?: now(DailyReport::TIMEZONE)->subDay()->toDateString());
+        $days = max(1, (int) $this->option('days'));
         $useQueue = $this->option('queue');
 
         $this->info("Calculating analytics for {$days} day(s) starting from {$date->toDateString()}");

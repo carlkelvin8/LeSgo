@@ -31,7 +31,7 @@ class ReportController extends Controller
 
         $reports = $query->orderByDesc('report_date')->paginate(20)->withQueryString();
 
-        $since = now()->subDays(30)->startOfDay();
+        [$since] = DailyReport::dayBounds(now(DailyReport::TIMEZONE)->subDays(30)->toDateString());
 
         [$revenueQuery, $revenueSource] = $this->revenueSource($since);
 
@@ -48,12 +48,13 @@ class ReportController extends Controller
 
     public function generate(Request $request)
     {
+        $today = now(DailyReport::TIMEZONE)->toDateString();
         $validated = $request->validate([
             // Legacy single-date input (kept for backward compatibility).
-            'report_date' => 'nullable|date|before_or_equal:today|required_without:date_from',
+            'report_date' => "nullable|date|before_or_equal:{$today}|required_without:date_from",
             // Range inputs.
-            'date_from' => 'nullable|date|before_or_equal:today|required_without:report_date',
-            'date_to' => 'nullable|date|before_or_equal:today|after_or_equal:date_from',
+            'date_from' => "nullable|date|before_or_equal:{$today}|required_without:report_date",
+            'date_to' => "nullable|date|before_or_equal:{$today}|after_or_equal:date_from",
         ]);
 
         if (! empty($validated['report_date']) && empty($validated['date_from'])) {
@@ -107,8 +108,7 @@ class ReportController extends Controller
      */
     private function storeDayReport(string $date): void
     {
-        $start = Carbon::parse($date)->startOfDay();
-        $end = $start->copy()->endOfDay();
+        [$start, $end] = DailyReport::dayBounds($date);
 
         $orders = Order::whereBetween('created_at', [$start, $end]);
         [$revenueQuery, $revenueSource] = $this->revenueSource($start, $end);
@@ -117,11 +117,10 @@ class ReportController extends Controller
             'total_orders' => (clone $orders)->count(),
             'completed_orders' => (clone $orders)->where('status', 'completed')->count(),
             'cancelled_orders' => (clone $orders)->where('status', 'cancelled')->count(),
-            'new_users' => User::whereBetween('created_at', [$start, $end])->count(),
-            'new_drivers' => DriverProfile::whereBetween('created_at', [$start, $end])->count(),
+            ...$this->newAccounts($start, $end),
             'total_revenue' => $this->revenueOf($revenueQuery, $revenueSource),
-            'avg_fare' => (clone $orders)->where('status', 'completed')->avg('actual_fare') ?? 0,
-            'total_distance_km' => (int) round(((clone $orders)->sum('actual_distance_m') ?? 0) / 1000),
+            'avg_fare' => (clone $orders)->where('status', 'completed')->avg(DB::raw('COALESCE(actual_fare, estimated_fare)')) ?? 0,
+            'total_distance_km' => (int) round((clone $orders)->where('status', 'completed')->sum('actual_distance_m') / 1000),
         ];
 
         $reportValues = [...$values, 'meta' => ['generated_by' => auth()->id(), 'generated_at' => now()->toIso8601String()]];
@@ -171,10 +170,25 @@ class ReportController extends Controller
         ])->save();
     }
 
+    /**
+     * Counted like the API's nightly job, which fills the same daily report:
+     * riders are not counted again as users.
+     *
+     * @return array{new_users: int, new_drivers: int}
+     */
+    private function newAccounts(\Carbon\Carbon $start, \Carbon\Carbon $end): array
+    {
+        $accounts = User::withTrashed()->whereBetween('created_at', [$start, $end]);
+
+        return [
+            'new_users' => (clone $accounts)->where('role', '!=', 'driver')->count(),
+            'new_drivers' => (clone $accounts)->where('role', 'driver')->count(),
+        ];
+    }
+
     public function daily(Request $request, string $date)
     {
-        $start = Carbon::parse($date)->startOfDay();
-        $end = $start->copy()->endOfDay();
+        [$start, $end] = DailyReport::dayBounds($date);
 
         // Always fetch the report's numbers live from orders/users/drivers so
         // the page (and its PDF) reflects real data, not stale stored values.
@@ -184,11 +198,9 @@ class ReportController extends Controller
         $totalOrders = (clone $orders)->count();
         $completedOrders = (clone $orders)->where('status', 'completed')->count();
         $cancelledOrders = (clone $orders)->where('status', 'cancelled')->count();
-        $newUsers = User::whereBetween('created_at', [$start, $end])->count();
-        $newDrivers = DriverProfile::whereBetween('created_at', [$start, $end])->count();
         $totalRevenue = $this->revenueOf($revenueQuery, $revenueSource);
-        $avgFare = (clone $orders)->where('status', 'completed')->avg('actual_fare') ?? 0;
-        $totalDistanceKm = (int) round(((clone $orders)->sum('actual_distance_m') ?? 0) / 1000);
+        $avgFare = (clone $orders)->where('status', 'completed')->avg(DB::raw('COALESCE(actual_fare, estimated_fare)')) ?? 0;
+        $totalDistanceKm = (int) round((clone $orders)->where('status', 'completed')->sum('actual_distance_m') / 1000);
 
         $stored = DailyReport::where('report_date', $date)->first();
 
@@ -197,8 +209,7 @@ class ReportController extends Controller
             'total_orders' => $totalOrders,
             'completed_orders' => $completedOrders,
             'cancelled_orders' => $cancelledOrders,
-            'new_users' => $newUsers,
-            'new_drivers' => $newDrivers,
+            ...$this->newAccounts($start, $end),
             'total_revenue' => $totalRevenue,
             'avg_fare' => (float) $avgFare,
             'total_distance_km' => $totalDistanceKm,
@@ -249,7 +260,7 @@ class ReportController extends Controller
         if ($request->filled('date_from')) {
             $query->where('date', '>=', $request->date_from);
         } else {
-            $query->where('date', '>=', now()->subDays(30)->toDateString());
+            $query->where('date', '>=', now(DailyReport::TIMEZONE)->subDays(30)->toDateString());
         }
 
         if ($request->filled('date_to')) {
@@ -259,6 +270,10 @@ class ReportController extends Controller
         if (! (clone $query)->exists()) {
             return $this->liveRevenue($request);
         }
+
+        // LeSgo's share is part of the gross amount: list it, but never add it on top.
+        $byTypeQuery = clone $query;
+        $query->where('revenue_type', 'gross');
 
         $summary = (clone $query)
             ->select(
@@ -276,7 +291,7 @@ class ReportController extends Controller
             return $this->liveRevenue($request);
         }
 
-        $byType = (clone $query)
+        $byType = $byTypeQuery
             ->select('revenue_type', DB::raw('SUM(amount) as total_amount'), DB::raw('SUM(transaction_count) as total_transactions'))
             ->groupBy('revenue_type')
             ->orderByDesc('total_amount')
@@ -311,7 +326,7 @@ class ReportController extends Controller
 
         $reports = $query->orderByDesc('report_date')->get();
 
-        $filename = 'daily_reports_'.now()->format('Y-m-d').'.csv';
+        $filename = 'daily_reports_'.now(DailyReport::TIMEZONE)->format('Y-m-d').'.csv';
         $headers = [
             'Content-Type' => 'text/csv',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
@@ -347,8 +362,9 @@ class ReportController extends Controller
 
     private function liveRevenue(Request $request)
     {
-        $from = $request->filled('date_from') ? Carbon::parse($request->date_from)->startOfDay() : now()->subDays(30)->startOfDay();
-        $to = $request->filled('date_to') ? Carbon::parse($request->date_to)->endOfDay() : now()->endOfDay();
+        $today = now(DailyReport::TIMEZONE);
+        [$from] = DailyReport::dayBounds($request->date_from ?: $today->copy()->subDays(30)->toDateString());
+        [, $to] = DailyReport::dayBounds($request->date_to ?: $today->toDateString());
 
         [$paid, $source] = $this->revenueSource($from, $to);
 
@@ -365,7 +381,7 @@ class ReportController extends Controller
                     if (! $row->created_at) {
                         return;
                     }
-                    $key = Carbon::parse($row->created_at)->toDateString();
+                    $key = DailyReport::dayOf($row->created_at);
                     $grouped[$key] ??= ['total_amount' => 0.0, 'total_transactions' => 0];
                     $grouped[$key]['total_amount'] += (float) ($row->actual_fare ?? $row->estimated_fare ?? 0);
                     $grouped[$key]['total_transactions']++;
@@ -378,7 +394,7 @@ class ReportController extends Controller
             ])->values();
 
             $bySource = (clone $paid)
-                ->select('payment_method as revenue_source', DB::raw('SUM(COALESCE(actual_fare, estimated_fare, 0)) as total_amount'), DB::raw('COUNT(*) as total_transactions'), DB::raw('AVG(actual_fare) as avg_transaction'))
+                ->select('payment_method as revenue_source', DB::raw('SUM(COALESCE(actual_fare, estimated_fare, 0)) as total_amount'), DB::raw('COUNT(*) as total_transactions'), DB::raw('AVG(COALESCE(actual_fare, estimated_fare, 0)) as avg_transaction'))
                 ->groupBy('payment_method')
                 ->orderByDesc('total_amount')
                 ->get();
@@ -393,7 +409,7 @@ class ReportController extends Controller
                     if (! $ts) {
                         return;
                     }
-                    $key = Carbon::parse($ts)->toDateString();
+                    $key = DailyReport::dayOf($ts);
                     $grouped[$key] ??= ['total_amount' => 0.0, 'total_transactions' => 0];
                     $grouped[$key]['total_amount'] += (float) ($row->amount ?? 0);
                     $grouped[$key]['total_transactions']++;
@@ -415,6 +431,13 @@ class ReportController extends Controller
         $byType = collect([
             (object) ['revenue_type' => 'gross', 'total_amount' => $total, 'total_transactions' => $count],
         ]);
+        if ($source === 'orders') {
+            $byType->push((object) [
+                'revenue_type' => 'platform_fee',
+                'total_amount' => (float) (clone $paid)->sum('platform_share'),
+                'total_transactions' => $count,
+            ]);
+        }
 
         $summary = (object) [
             'total_revenue' => $total,

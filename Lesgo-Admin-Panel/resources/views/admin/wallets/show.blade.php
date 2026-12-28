@@ -21,7 +21,7 @@
         <div class="bg-white rounded-xl shadow-sm p-6">
             <h3 class="font-semibold text-gray-800 mb-2">Current Balance</h3>
             <p class="text-3xl font-bold text-green-600">₱{{ number_format($wallet->balance, 2) }}</p>
-            <p class="text-xs text-gray-500 mt-1">{{ $wallet->currency }} &middot; Last updated {{ $wallet->updated_at->format('M d, Y H:i') }}</p>
+            <p class="text-xs text-gray-500 mt-1">{{ $wallet->currency }} &middot; Last updated {{ $wallet->updated_at->inPhilippineTime()->format('M d, Y H:i') }}</p>
             <div class="mt-4">
                 <a href="{{ route('admin.wallets.transactions', $wallet) }}" class="text-blue-600 hover:text-blue-800 text-sm font-medium"><i class="fas fa-list mr-1"></i> View All Transactions</a>
             </div>
@@ -72,7 +72,7 @@
                             <td class="px-6 py-3 text-gray-500">₱{{ number_format($tx->balance_before, 2) }}</td>
                             <td class="px-6 py-3 text-gray-500">₱{{ number_format($tx->balance_after, 2) }}</td>
                             <td class="px-6 py-3 text-gray-700 text-xs max-w-[200px] truncate">{{ $tx->description ?? '—' }}</td>
-                            <td class="px-6 py-3 text-gray-500 text-xs">{{ $tx->created_at->format('M d, Y H:i') }}</td>
+                            <td class="px-6 py-3 text-gray-500 text-xs">{{ $tx->created_at->inPhilippineTime()->format('M d, Y H:i') }}</td>
                         </tr>
                     @empty
                         <tr><td colspan="6"><x-empty-state icon="fa-wallet" title="No transactions yet" description="Transaction history will appear here." /></td></tr>
@@ -106,7 +106,7 @@
                                 <x-status-badge :status="$topUp->status" />
                             </td>
                             <td class="px-6 py-3 text-gray-700">{{ ucfirst($topUp->payment_method ?? 'N/A') }}</td>
-                            <td class="px-6 py-3 text-gray-500 text-xs">{{ $topUp->created_at->format('M d, Y H:i') }}</td>
+                            <td class="px-6 py-3 text-gray-500 text-xs">{{ $topUp->created_at->inPhilippineTime()->format('M d, Y H:i') }}</td>
                         </tr>
                     @empty
                         <tr><td colspan="5"><x-empty-state icon="fa-wallet" title="No top-ups yet" description="Top-up history will appear here." /></td></tr>

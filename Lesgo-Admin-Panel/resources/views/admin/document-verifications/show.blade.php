@@ -25,7 +25,7 @@
             </div>
             <div class="flex justify-between">
                 <span class="text-gray-500">Joined</span>
-                <span class="text-gray-800">{{ $documentVerification->user?->created_at?->format('M d, Y') ?? '-' }}</span>
+                <span class="text-gray-800">{{ $documentVerification->user?->created_at?->inPhilippineTime()->format('M d, Y') ?? '-' }}</span>
             </div>
         </div>
     </div>
@@ -55,7 +55,7 @@
                 @endif
                 <div class="flex justify-between border-b pb-2">
                     <span class="text-gray-500">Submitted</span>
-                    <span class="text-gray-800">{{ $documentVerification->submitted_at?->format('M d, Y H:i') ?? '-' }}</span>
+                    <span class="text-gray-800">{{ $documentVerification->submitted_at?->inPhilippineTime()->format('M d, Y H:i') ?? '-' }}</span>
                 </div>
                 <div class="flex justify-between border-b pb-2">
                     <span class="text-gray-500">Verification Attempts</span>
@@ -129,7 +129,7 @@
                 </div>
                 <div class="flex justify-between">
                     <span class="text-gray-500">Reviewed At</span>
-                    <span class="text-gray-800">{{ $documentVerification->reviewed_at->format('M d, Y H:i') }}</span>
+                    <span class="text-gray-800">{{ $documentVerification->reviewed_at->inPhilippineTime()->format('M d, Y H:i') }}</span>
                 </div>
                 @if($documentVerification->expires_at)
                 <div class="flex justify-between border-t pt-2 mt-2">

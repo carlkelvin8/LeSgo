@@ -117,4 +117,38 @@ class ReorderPaymentTest extends TestCase
         $this->assertEqualsWithDelta(720.0, $this->balance(), 0.001);
         Queue::assertPushed(NotifyMerchantNewOrderJob::class);
     }
+
+    public function test_a_reorder_starts_without_the_payouts_and_rider_records_of_the_old_order(): void
+    {
+        $rider = User::factory()->driver()->create();
+        Wallet::updateOrCreate(['user_id' => $rider->id], ['balance' => 470, 'currency' => 'PHP']);
+        $old = $this->past(['completed_at' => now()->subDay(), 'meta' => [
+            'special_instructions' => 'Ring the bell',
+            'driver_wallet_charged_amount' => 30, 'driver_wallet_charged_driver_id' => $rider->id,
+            'driver_wallet_charged_transaction_id' => 5, 'driver_wallet_refunded' => false,
+            'merchant_settled' => true, 'driver_settled' => true, 'driver_hold_adjusted' => true,
+            'rider_releases' => [['driver_id' => 1]], 'rider_customer_rating' => 2,
+        ]]);
+
+        $id = $this->postJson("/api/v1/orders/{$old->id}/reorder")->assertCreated()->json('data.id');
+
+        $this->assertEqualsCanonicalizing(
+            ['special_instructions', 'reordered_from_order_id', 'subtotal', 'delivery_fee', 'discount', 'grand_total', 'total'],
+            array_keys(Order::find($id)->meta),
+        );
+
+        $this->patchJson("/api/v1/orders/{$id}/status", ['status' => 'cancelled'])->assertOk();
+        $this->assertEqualsWithDelta(470.0, (float) Wallet::where('user_id', $rider->id)->value('balance'), 0.001);
+        $this->assertEqualsWithDelta(1000.0, $this->balance(), 0.001);
+    }
+
+    public function test_an_earlier_reorder_that_copied_the_payout_marks_can_still_be_cancelled(): void
+    {
+        $copy = $this->past(['status' => 'pending', 'driver_id' => null, 'completed_at' => null,
+            'meta' => ['reordered_from_order_id' => 1, 'merchant_settled' => true, 'driver_settled' => true]]);
+
+        $this->patchJson("/api/v1/orders/{$copy->id}/status", ['status' => 'cancelled'])->assertOk();
+
+        $this->assertSame('cancelled', $copy->fresh()->status);
+    }
 }

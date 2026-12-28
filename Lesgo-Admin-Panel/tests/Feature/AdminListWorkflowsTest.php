@@ -50,6 +50,8 @@ class AdminListWorkflowsTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin', 'admin_role' => 'super_admin', 'is_active' => true]));
         $customer = User::factory()->create(['name' => 'Zoë, CSV Fixture', 'role' => 'customer', 'is_active' => true]);
         $filters = ['date_from' => '2026-11-01', 'date_to' => '2026-11-01'];
+        // First and last second of 1 November in the Philippines, as stored (UTC).
+        $day = DailyReport::dayBounds('2026-11-01');
         $expected = [];
         if ($module === 'users') {
             $filters = ['search' => 'CSV Fixture', 'role' => 'customer', 'status' => 'active'];
@@ -57,14 +59,14 @@ class AdminListWorkflowsTest extends TestCase
             User::factory()->create(['name' => 'CSV Fixture', 'role' => 'driver']);
         } elseif ($module === 'orders') {
             $filters += ['status' => 'pending', 'payment_status' => 'pending', 'search' => 'CSV Fixture'];
-            foreach (['00:00:00', '23:59:59'] as $time) {
-                $expected[] = (string) Order::factory()->create(['customer_id' => $customer->id, 'status' => 'pending', 'payment_status' => 'pending', 'created_at' => '2026-11-01 '.$time])->id;
+            foreach ($day as $time) {
+                $expected[] = (string) Order::factory()->create(['customer_id' => $customer->id, 'status' => 'pending', 'payment_status' => 'pending', 'created_at' => $time])->id;
             }
             Order::factory()->create(['customer_id' => $customer->id, 'status' => 'cancelled', 'created_at' => '2026-11-01 12:00:00']);
         } elseif ($module === 'payments') {
             $filters += ['status' => 'paid', 'method' => 'gcash', 'search' => 'CSV Fixture'];
-            foreach (['00:00:00', '23:59:59'] as $time) {
-                $expected[] = (string) Payment::factory()->create(['customer_id' => $customer->id, 'status' => 'paid', 'method' => 'gcash', 'created_at' => '2026-11-01 '.$time])->id;
+            foreach ($day as $time) {
+                $expected[] = (string) Payment::factory()->create(['customer_id' => $customer->id, 'status' => 'paid', 'method' => 'gcash', 'created_at' => $time])->id;
             }
             Payment::factory()->create(['customer_id' => $customer->id, 'status' => 'paid', 'method' => 'cash', 'created_at' => '2026-11-01 12:00:00']);
         } else {
@@ -175,7 +177,7 @@ class AdminListWorkflowsTest extends TestCase
         }
         $seen = [];
         foreach ([1, 2] as $page) {
-            $records = $this->get(route('admin.wallets.transactions', ['wallet' => $wallet, 'type' => 'credit', 'date_from' => today()->toDateString(), 'date_to' => today()->toDateString(), 'page' => $page]))->assertOk()->viewData('transactions');
+            $records = $this->get(route('admin.wallets.transactions', ['wallet' => $wallet, 'type' => 'credit', 'date_from' => today(DailyReport::TIMEZONE)->toDateString(), 'date_to' => today(DailyReport::TIMEZONE)->toDateString(), 'page' => $page]))->assertOk()->viewData('transactions');
             $this->assertSame(25, $records->total());
             $seen = [...$seen, ...$records->pluck('id')->all()];
             $this->assertStringContainsString('type=credit', $records->url(2));

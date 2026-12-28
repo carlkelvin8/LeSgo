@@ -8,6 +8,7 @@ use App\Models\RatingReview;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class RatingReviewController extends Controller
 {
@@ -25,7 +26,7 @@ class RatingReviewController extends Controller
         ]);
 
         $query = RatingReview::with([
-            'user:id,name,email,profile_photo_url',
+            'user:id,name,profile_photo_url',
             'order:id,status,created_at',
             'driver:id,name,profile_photo_url',
             'service:id,name,code',
@@ -51,11 +52,12 @@ class RatingReviewController extends Controller
         if (!empty($validated['status']) && $user && $user->isAdmin()) {
             $query->where('status', $validated['status']);
         } else {
-            $query->where('status', 'approved');
+            $query->public();
         }
 
         $perPage = (int) ($validated['per_page'] ?? 20);
         $reviews = $query->orderByDesc('created_at')->paginate($perPage);
+        $this->hideAnonymousAuthors($reviews->getCollection(), $user);
 
         return $this->success($reviews, 'Reviews retrieved successfully');
     }
@@ -72,17 +74,18 @@ class RatingReviewController extends Controller
         $perPage = (int) ($validated['per_page'] ?? 20);
 
         $reviews = RatingReview::with([
-            'user:id,name,email,profile_photo_url',
+            'user:id,name,profile_photo_url',
             'order:id,status,created_at,partner_id',
             'driver:id,name,profile_photo_url',
             'service:id,name,code',
         ])
-            ->where('status', 'approved')
+            ->public()
             ->whereHas('order', function ($query) use ($partner) {
                 $query->where('partner_id', $partner->id);
             })
             ->orderByDesc('created_at')
             ->paginate($perPage);
+        $this->hideAnonymousAuthors($reviews->getCollection(), null);
 
         return $this->success($reviews, 'Partner reviews retrieved successfully');
     }
@@ -136,13 +139,11 @@ class RatingReviewController extends Controller
             ]);
         });
 
-        // Update driver's average rating
-        if ($review->driver_id) {
-            $this->updateDriverRating($review->driver_id);
-        }
+        // A new review waits for approval; the admin panel updates the rider's
+        // average when it approves one.
 
         $review->load([
-            'user:id,name,email,profile_photo_url',
+            'user:id,name,profile_photo_url',
             'driver:id,name,profile_photo_url',
             'service:id,name,code',
         ]);
@@ -205,7 +206,7 @@ class RatingReviewController extends Controller
     public function show(Request $request, $reviewId): JsonResponse
     {
         $review = RatingReview::with([
-            'user:id,name,email,profile_photo_url',
+            'user:id,name,profile_photo_url',
             'order:id,status,created_at',
             'driver:id,name,profile_photo_url',
             'service:id,name,code',
@@ -217,9 +218,10 @@ class RatingReviewController extends Controller
 
         // Check access permissions
         $user = $request->user();
-        if ($review->status !== 'approved' && (!$user || !$user->isAdmin())) {
+        if (($review->status !== 'approved' || !$review->is_public) && !$user?->isAdmin()) {
             return $this->error('Review not available.', 403);
         }
+        $this->hideAnonymousAuthors(collect([$review]), $user);
 
         return $this->success($review, 'Review retrieved successfully');
     }
@@ -256,20 +258,54 @@ class RatingReviewController extends Controller
             'is_anonymous' => 'nullable|boolean',
         ]);
 
-        $review->update($validated);
+        $review = DB::transaction(function () use ($review, $validated) {
+            // An admin may be approving or rejecting it right now.
+            $review = RatingReview::whereKey($review->id)->lockForUpdate()->firstOrFail();
+            if (! $review->canBeEdited()) {
+                return null;
+            }
 
-        // Update driver rating if driver rating changed
-        if (isset($validated['driver_rating']) || isset($validated['overall_rating'])) {
-            $this->updateDriverRating($review->driver_id);
+            $review->fill($validated);
+            if (! $review->isDirty()) {
+                return $review;
+            }
+
+            // What an admin approved is not what others would read now.
+            $wasCounted = $review->status === 'approved';
+            $review->fill(['status' => 'pending', 'moderated_at' => null, 'moderated_by' => null])->save();
+
+            if ($wasCounted && $review->driver_id) {
+                $this->updateDriverRating($review->driver_id);
+            }
+
+            return $review;
+        });
+
+        if (! $review) {
+            return $this->error('This review can no longer be edited.', 403);
         }
 
         $review->load([
-            'user:id,name,email,profile_photo_url',
+            'user:id,name,profile_photo_url',
             'driver:id,name,profile_photo_url',
             'service:id,name,code',
         ]);
 
         return $this->success($review, 'Review updated successfully');
+    }
+
+    /** Only admins learn who wrote an anonymous review. */
+    private function hideAnonymousAuthors(\Illuminate\Support\Collection $reviews, ?\App\Models\User $viewer): void
+    {
+        if ($viewer?->isAdmin()) {
+            return;
+        }
+
+        foreach ($reviews->where('is_anonymous', true) as $review) {
+            $review->user_id = null;
+            $review->order_id = null;
+            $review->setRelation('user', null)->setRelation('order', null);
+        }
     }
 
     /**

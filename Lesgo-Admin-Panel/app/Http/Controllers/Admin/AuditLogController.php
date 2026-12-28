@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\DailyReport;
 use App\Traits\SearchEscaping;
 use Illuminate\Http\Request;
 
@@ -42,11 +43,11 @@ class AuditLogController extends Controller
         }
 
         if ($request->filled('date_from')) {
-            $query->where('occurred_at', '>=', $request->date_from);
+            $query->where('occurred_at', '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('occurred_at', '<=', $request->date_to.' 23:59:59');
+            $query->where('occurred_at', '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
         }
 
         $logs = $query->latest('occurred_at')->orderByDesc('id')->paginate(20)->withQueryString();

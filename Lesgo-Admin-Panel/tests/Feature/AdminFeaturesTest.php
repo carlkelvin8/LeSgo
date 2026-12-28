@@ -22,6 +22,7 @@ use App\Services\AdminNetworkAccess;
 use Database\Seeders\SecuritySettingsSeeder;
 use App\Notifications\AdminResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Illuminate\Support\Facades\Password;
@@ -203,15 +204,11 @@ class AdminFeaturesTest extends TestCase
             'estimated_fare' => 100,
         ]);
 
-        $this->patch(route('admin.orders.status', $order), ['status' => 'accepted'])
-            ->assertRedirect(route('admin.orders.show', $order));
+        config(['services.lesgo_api.base_url' => 'https://api.test/api']);
+        Http::fake(['*' => Http::response(['success' => true])]);
+        $this->patch(route('admin.orders.status', $order), ['status' => 'in_progress'])
+            ->assertRedirect(route('admin.orders.show', $order))->assertSessionHas('success');
 
-        $this->assertSame('accepted', $order->fresh()->status);
-        $this->assertDatabaseHas('order_tracking_events', [
-            'order_id' => $order->id,
-            'event_type' => 'order_status_changed',
-            'user_id' => $this->admin->id,
-        ]);
         $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('Tracking Timeline');
     }
 
@@ -239,7 +236,7 @@ class AdminFeaturesTest extends TestCase
             'paid_at' => now(),
         ]);
 
-        $date = today()->toDateString();
+        $date = today(DailyReport::TIMEZONE)->toDateString();
         $this->post(route('admin.reports.generate'), ['report_date' => $date])
             ->assertRedirect(route('admin.reports.daily', $date));
 

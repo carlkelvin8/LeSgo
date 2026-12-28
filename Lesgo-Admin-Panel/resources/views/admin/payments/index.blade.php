@@ -43,7 +43,7 @@
                         <td class="px-6 py-4">
                             <x-status-badge status="{{ $payment->status }}" />
                         </td>
-                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $payment->paid_at ? $payment->paid_at->format('M d, Y H:i') : '—' }}</td>
+                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $payment->paid_at ? $payment->paid_at->inPhilippineTime()->format('M d, Y H:i') : '—' }}</td>
                         <td class="px-6 py-4 text-right">
                             <a href="{{ route('admin.payments.show', $payment->getRouteKey()) }}" class="text-blue-600 hover:text-blue-800"><i class="fas fa-eye"></i></a>
                         </td>

@@ -25,16 +25,16 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
     public function handle(): void
     {
         $cutoff = now()->subMinutes(30);
-        // Never auto-cancel (and auto-refund) orders older than the catch-up window: if the scheduler
-        // was not running, some of those may already have been handled or refunded by hand in the
+        // Never auto-cancel (and auto-refund) orders whose search began before the catch-up window: if
+        // the scheduler was not running, some of those may already have been handled or refunded by hand in the
         // gateway dashboard, so a second automatic refund could pay the customer twice.
         $backlogCutoff = \App\Support\SchedulerWindow::backlogCutoff();
         $cancelled = 0;
 
         Order::query()
             ->dispatchableToDrivers()
-            ->where('created_at', '<', $cutoff)
-            ->where('created_at', '>=', $backlogCutoff)
+            ->unclaimedSince($cutoff)
+            ->whereNot(fn ($query) => $query->unclaimedSince($backlogCutoff))
             ->select(['id'])
             ->chunkById(200, function ($orders) use (&$cancelled, $cutoff, $backlogCutoff) {
                 $ids = $orders->pluck('id')->all();
@@ -42,10 +42,12 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
                     return Order::query()
                         ->whereIn('id', $ids)
                         ->dispatchableToDrivers()
-                        ->where('created_at', '<', $cutoff)
-                        ->where('created_at', '>=', $backlogCutoff)
+                        ->unclaimedSince($cutoff)
+                        ->whereNot(fn ($query) => $query->unclaimedSince($backlogCutoff))
                         ->lockForUpdate()
                         ->get()
+                        // Reopened by an admin after the payout: refunding it would pay twice.
+                        ->reject(fn (Order $order) => $order->hasSettledPayouts())
                         ->map(function (Order $order) {
                             // This branch contains paid cash/wallet orders that
                             // were eligible for driver dispatch. Run the same
@@ -105,12 +107,7 @@ class AutoCancelStaleOrdersJob implements ShouldQueue
             ->whereIn('payment_method', ['paymongo', 'xendit', 'gcash', 'maya', 'card'])
             ->whereIn('payment_status', ['pending', 'failed'])
             ->where('created_at', '<', $cutoff)
-            ->where(function ($scheduleQuery) {
-                $scheduleQuery->whereNull('scheduled_at')->orWhere('scheduled_at', '<=', now());
-            })
-            ->where(function ($scheduleQuery) {
-                $scheduleQuery->whereNull('scheduled_delivery_time')->orWhere('scheduled_delivery_time', '<=', now());
-            })
+            ->due()
             ->whereDoesntHave('payments', function ($paymentQuery) {
                 $paymentQuery->where('status', 'paid');
             });

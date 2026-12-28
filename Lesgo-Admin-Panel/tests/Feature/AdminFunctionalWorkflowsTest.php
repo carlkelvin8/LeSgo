@@ -25,6 +25,7 @@ use App\Models\TwoFactorAuth;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use PragmaRX\Google2FA\Google2FA;
@@ -282,7 +283,7 @@ class AdminFunctionalWorkflowsTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'admin', 'admin_role' => 'finance', 'is_active' => true]));
         $order = Order::factory()->create();
-        $this->patch(route('admin.orders.status', $order), ['status' => 'accepted'])->assertForbidden();
+        $this->patch(route('admin.orders.status', $order), ['status' => 'in_progress'])->assertForbidden();
         $this->post(route('admin.services.store'), [])->assertForbidden();
         $this->assertSame('pending', $order->fresh()->status);
     }
@@ -384,14 +385,14 @@ class AdminFunctionalWorkflowsTest extends TestCase
             ->assertSee('<input type="hidden" name="_method" value="PATCH">', false);
     }
 
-    public function test_order_cancellation_requires_a_reason_and_creates_a_tracking_event(): void
+    public function test_order_cancellation_requires_a_reason(): void
     {
+        config(['services.lesgo_api.base_url' => 'https://api.test/api']);
+        Http::fake(['*' => Http::response(['success' => true])]);
         $order = Order::factory()->create();
         $this->patch(route('admin.orders.status', $order), ['status' => 'cancelled'])->assertSessionHasErrors('cancel_reason');
         $this->patch(route('admin.orders.status', $order), ['status' => 'cancelled', 'cancel_reason' => 'Customer requested cancellation'])->assertSessionHas('success');
-        $this->assertSame('cancelled', $order->fresh()->status);
-        $this->assertNotNull($order->fresh()->cancelled_at);
-        $this->assertDatabaseHas('order_tracking_events', ['order_id' => $order->id, 'event_type' => 'order_status_changed']);
+        Http::assertSentCount(1);
     }
 
     public function test_administrator_can_revoke_only_their_own_other_sessions(): void

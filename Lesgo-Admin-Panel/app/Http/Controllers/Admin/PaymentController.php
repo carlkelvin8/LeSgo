@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ReconcilePaymentRequest;
 use App\Http\Requests\Admin\RecordRefundRequest;
+use App\Models\DailyReport;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Support\CsvFormatter;
@@ -39,10 +40,10 @@ class PaymentController extends Controller
                 $query->where($method, $request->input('method'));
             }
             if ($request->filled('date_from')) {
-                $query->whereDate('created_at', '>=', $request->input('date_from'));
+                $query->where('created_at', '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
             }
             if ($request->filled('date_to')) {
-                $query->whereDate('created_at', '<=', $request->input('date_to'));
+                $query->where('created_at', '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
             }
         }
 
@@ -245,7 +246,7 @@ class PaymentController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="payments_export_'.now()->format('Y-m-d_His').'.csv"',
+            'Content-Disposition' => 'attachment; filename="payments_export_'.now(DailyReport::TIMEZONE)->format('Y-m-d_His').'.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -262,7 +263,7 @@ class PaymentController extends Controller
                         $payment->amount,
                         CsvFormatter::cell($payment->method ?? 'N/A'),
                         CsvFormatter::cell($payment->status),
-                        $payment->paid_at?->format('Y-m-d H:i:s') ?? '',
+                        $payment->paid_at?->inPhilippineTime()->format('Y-m-d H:i:s') ?? '',
                     ]);
                 }
             });

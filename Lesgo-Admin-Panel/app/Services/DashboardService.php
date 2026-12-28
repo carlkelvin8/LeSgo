@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\DailyReport;
 use App\Models\DocumentVerification;
 use App\Models\DriverProfile;
 use App\Models\Order;
@@ -203,12 +204,18 @@ class DashboardService
         return User::latest()->take($limit)->get();
     }
 
+    /** Midnight in the Philippines at the start of the last $days days, today included. */
+    private function startOfPeriod(int $days): Carbon
+    {
+        return DailyReport::dayBounds(now(DailyReport::TIMEZONE)->subDays(max(0, $days - 1))->toDateString())[0];
+    }
+
     private function fetchDailyRevenue(int $days = 7)
     {
         // DB-agnostic: DATE() is MySQL-only and fatals on Postgres
         // (laravel.cloud), so aggregate in PHP. Same shape as before:
         // only days with data, ascending, {date, total, count}.
-        $startDate = Carbon::now()->subDays(max(0, $days - 1))->startOfDay();
+        $startDate = $this->startOfPeriod($days);
 
         try {
             if ($this->usesOrdersForRevenue()) {
@@ -221,7 +228,7 @@ class DashboardService
                     if (! $row->created_at) {
                         continue;
                     }
-                    $key = Carbon::parse($row->created_at)->toDateString();
+                    $key = DailyReport::dayOf($row->created_at);
                     $grouped[$key] ??= ['total' => 0.0, 'count' => 0];
                     $grouped[$key]['total'] += (float) ($row->actual_fare ?? $row->estimated_fare ?? 0);
                     $grouped[$key]['count']++;
@@ -236,7 +243,7 @@ class DashboardService
                     if (! $row->created_at) {
                         continue;
                     }
-                    $key = Carbon::parse($row->created_at)->toDateString();
+                    $key = DailyReport::dayOf($row->created_at);
                     $grouped[$key] ??= ['total' => 0.0, 'count' => 0];
                     $grouped[$key]['total'] += (float) ($row->amount ?? 0);
                     $grouped[$key]['count']++;
@@ -269,7 +276,7 @@ class DashboardService
         // DB-agnostic: DATE() is MySQL-only and fatals on Postgres
         // (laravel.cloud), so aggregate in PHP. Same shape as before:
         // only days with data, ascending, {date, total}.
-        $startDate = Carbon::now()->subDays(max(0, $days - 1))->startOfDay();
+        $startDate = $this->startOfPeriod($days);
 
         try {
             $grouped = [];
@@ -279,7 +286,7 @@ class DashboardService
                     if ($ts === null) {
                         return;
                     }
-                    $key = Carbon::parse($ts)->toDateString();
+                    $key = DailyReport::dayOf($ts);
                     $grouped[$key] = ($grouped[$key] ?? 0) + 1;
                 });
         } catch (Throwable $e) {
@@ -311,7 +318,7 @@ class DashboardService
      */
     private function fetchTopPartners(int $days = 7, int $limit = 5): array
     {
-        $startDate = Carbon::now()->subDays(max(0, $days - 1))->startOfDay();
+        $startDate = $this->startOfPeriod($days);
 
         $rows = $this->queryTopPartnerRows($startDate, $limit);
 

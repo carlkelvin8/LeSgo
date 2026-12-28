@@ -186,12 +186,12 @@
                 </div>
                 <div class="flex justify-between border-b pb-2">
                     <span class="text-gray-500">Created</span>
-                    <span class="text-gray-800">{{ $review->created_at->format('M d, Y H:i') }}</span>
+                    <span class="text-gray-800">{{ $review->created_at->inPhilippineTime()->format('M d, Y H:i') }}</span>
                 </div>
                 @if($review->moderated_at)
                     <div class="flex justify-between border-b pb-2">
                         <span class="text-gray-500">Moderated</span>
-                        <span class="text-gray-800">{{ $review->moderated_at->format('M d, Y H:i') }}</span>
+                        <span class="text-gray-800">{{ $review->moderated_at->inPhilippineTime()->format('M d, Y H:i') }}</span>
                     </div>
                 @endif
                 @if($review->moderator)

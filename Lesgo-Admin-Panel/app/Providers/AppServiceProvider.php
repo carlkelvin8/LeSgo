@@ -6,8 +6,10 @@ use App\Events\OrderStatusChanged;
 use App\Events\PaymentRefunded;
 use App\Listeners\LogOrderStatusChange;
 use App\Listeners\LogPaymentRefund;
+use App\Models\DailyReport;
 use App\Services\PendingWorkService;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -23,6 +25,9 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->guardProductionConfiguration();
         \App\Support\ProxyTrust::configure();
+
+        // Timestamps are stored in UTC. Pages and exports show them in Philippine time.
+        Carbon::macro('inPhilippineTime', fn () => $this->copy()->setTimezone(DailyReport::TIMEZONE));
 
         View::composer('admin.layouts.app', function ($view) {
             $admin = auth()->user();

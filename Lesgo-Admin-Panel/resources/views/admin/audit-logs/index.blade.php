@@ -33,7 +33,7 @@
                 @forelse($logs as $log)
                     @php($description = app(\App\Services\AuditActionResolver::class)->describeForDisplay($log))
                     <tr class="hover:bg-gray-50">
-                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $log->occurred_at?->format('M d, Y H:i:s') ?? '-' }}</td>
+                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $log->occurred_at?->inPhilippineTime()->format('M d, Y H:i:s') ?? '-' }}</td>
                         <td class="px-6 py-4">
                             @if($log->user)
                                 <div>

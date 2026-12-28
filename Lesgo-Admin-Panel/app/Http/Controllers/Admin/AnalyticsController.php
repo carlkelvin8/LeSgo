@@ -35,18 +35,20 @@ class AnalyticsController extends Controller
 
     private function renderIndex()
     {
-        $today           = now()->toDateString();
-        $thirtyDaysAgo   = now()->subDays(30)->toDateString();
-        $sevenDaysAgo    = now()->subDays(7)->toDateString();
-        $thirtyDaysStart = now()->subDays(30)->startOfDay();
+        $localNow          = now(DailyReport::TIMEZONE);
+        $today             = $localNow->toDateString();
+        $thirtyDaysAgo     = $localNow->copy()->subDays(30)->toDateString();
+        [$todayStart]      = DailyReport::dayBounds($today);
+        [$sevenDaysStart]  = DailyReport::dayBounds($localNow->copy()->subDays(7)->toDateString());
+        [$thirtyDaysStart] = DailyReport::dayBounds($thirtyDaysAgo);
 
         // ── Revenue source ────────────────────────────────────────────────────
         [$revenue30, $srcName] = $this->revenueSource($thirtyDaysStart);
 
         $liveRevenue       = $this->revenueOf($revenue30, $srcName);
         $liveTransactions  = (clone $revenue30)->count();
-        $liveOrders        = Order::whereDate('created_at', '>=', $thirtyDaysAgo)->count();
-        $liveNewUsers      = User::whereDate('created_at', '>=', $thirtyDaysAgo)->count();
+        $liveOrders        = Order::where('created_at', '>=', $thirtyDaysStart)->count();
+        $liveNewUsers      = User::where('created_at', '>=', $thirtyDaysStart)->count();
 
         // ── Today metrics ─────────────────────────────────────────────────────
         $todayMetrics = $this->safeGet(
@@ -55,10 +57,10 @@ class AnalyticsController extends Controller
         );
 
         if ($todayMetrics->isEmpty()) {
-            $todayOrders  = Order::whereDate('created_at', $today)->count();
-            [$todayRev, $todaySrc] = $this->revenueSource(now()->startOfDay());
+            $todayOrders  = Order::where('created_at', '>=', $todayStart)->count();
+            [$todayRev, $todaySrc] = $this->revenueSource($todayStart);
             $todayRevenue = $this->revenueOf($todayRev, $todaySrc);
-            $todayUsers   = User::whereDate('created_at', $today)->count();
+            $todayUsers   = User::where('created_at', '>=', $todayStart)->count();
 
             $todayMetrics = collect([
                 'operations' => collect([
@@ -78,12 +80,14 @@ class AnalyticsController extends Controller
                 ->get(),
             collect()
         );
-        $storedRevenueTotal = (float) $tableRevenue->sum('total_amount');
+        // The platform fee is part of the gross amount, so only gross counts.
+        $storedGross = $tableRevenue->where('revenue_type', 'gross');
+        $storedRevenueTotal = (float) $storedGross->sum('total_amount');
 
         if ($tableRevenue->isNotEmpty() && $storedRevenueTotal > 0) {
             $revenueByType     = $tableRevenue;
             $totalRevenue      = $storedRevenueTotal;
-            $totalTransactions = (int) $tableRevenue->sum('total_transactions');
+            $totalTransactions = (int) $storedGross->sum('total_transactions');
         } else {
             $revenueByType     = $this->revenueByTypeLive($revenue30, $srcName);
             $totalRevenue      = $liveRevenue;
@@ -113,14 +117,14 @@ class AnalyticsController extends Controller
 
         // ── Order status distribution (30d) ───────────────────────────────────
         $orderStatusDist = Order::select('status', DB::raw('COUNT(*) as total'))
-            ->whereDate('created_at', '>=', $thirtyDaysAgo)
+            ->where('created_at', '>=', $thirtyDaysStart)
             ->groupBy('status')
             ->get();
 
         // ── Orders by service (30d) ───────────────────────────────────────────
         // NOTE: group by the raw COALESCE expression (not the alias) so this
         // works on both MySQL and Postgres (laravel.cloud).
-        $ordersByService = Order::whereDate('orders.created_at', '>=', $thirtyDaysAgo)
+        $ordersByService = Order::where('orders.created_at', '>=', $thirtyDaysStart)
             ->leftJoin('services', 'services.id', '=', 'orders.service_id')
             ->select(
                 DB::raw("COALESCE(services.name, 'Unknown') as service_name"),
@@ -131,7 +135,7 @@ class AnalyticsController extends Controller
             ->get();
 
         // ── Payment method breakdown (30d) ────────────────────────────────────
-        $paymentMethods = Order::whereDate('created_at', '>=', $thirtyDaysAgo)
+        $paymentMethods = Order::where('created_at', '>=', $thirtyDaysStart)
             ->whereNotNull('payment_method')
             ->select('payment_method', DB::raw('COUNT(*) as total'))
             ->groupBy('payment_method')
@@ -143,13 +147,13 @@ class AnalyticsController extends Controller
         // (laravel.cloud), so aggregate in PHP instead.
         $hourCounts = array_fill(0, 24, 0);
         try {
-            Order::where('created_at', '>=', now()->subDays(7)->startOfDay())
+            Order::where('created_at', '>=', $sevenDaysStart)
                 ->pluck('created_at')
                 ->each(function ($ts) use (&$hourCounts) {
                     if ($ts === null) {
                         return;
                     }
-                    $hourCounts[(int) Carbon::parse($ts)->format('H')]++;
+                    $hourCounts[Carbon::parse($ts)->setTimezone(DailyReport::TIMEZONE)->hour]++;
                 });
         } catch (Throwable $e) {
             Log::warning('Analytics hourly heatmap fallback', ['message' => $e->getMessage()]);
@@ -174,7 +178,7 @@ class AnalyticsController extends Controller
                     if ($ts === null) {
                         return;
                     }
-                    $key = Carbon::parse($ts)->toDateString();
+                    $key = DailyReport::dayOf($ts);
                     $grouped[$key] = ($grouped[$key] ?? 0) + 1;
                 });
             ksort($grouped);
@@ -273,7 +277,8 @@ class AnalyticsController extends Controller
         // DB-agnostic: DATE()/DATE_TRUNC differ per driver (MySQL vs Postgres
         // on laravel.cloud), so aggregate in PHP. Fills every day in the
         // window so the chart never gaps.
-        $from = now()->subDays($days)->startOfDay();
+        $localNow = now(DailyReport::TIMEZONE);
+        [$from] = DailyReport::dayBounds($localNow->copy()->subDays($days)->toDateString());
         [$query, $source] = $this->revenueSource($from);
 
         try {
@@ -295,11 +300,11 @@ class AnalyticsController extends Controller
         $grouped = [];
         foreach ($rows as $row) {
             if ($source === 'orders') {
-                $date = $row->created_at ? Carbon::parse($row->created_at)->toDateString() : null;
+                $date = $row->created_at ? DailyReport::dayOf($row->created_at) : null;
                 $fare = (float) ($row->actual_fare ?? $row->estimated_fare ?? 0);
             } else {
                 $ts = $row->paid_at ?? $row->created_at;
-                $date = $ts ? Carbon::parse($ts)->toDateString() : null;
+                $date = $ts ? DailyReport::dayOf($ts) : null;
                 $fare = (float) ($row->amount ?? 0);
             }
             if ($date === null) {
@@ -312,7 +317,7 @@ class AnalyticsController extends Controller
 
         $out = collect();
         for ($i = $days; $i >= 0; $i--) {
-            $date = now()->subDays($i)->toDateString();
+            $date = $localNow->copy()->subDays($i)->toDateString();
             $out->push((object) [
                 'report_date'   => Carbon::parse($date),
                 'total_revenue' => round($grouped[$date]['total_revenue'] ?? 0, 2),

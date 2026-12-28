@@ -32,7 +32,7 @@
                         <td class="px-6 py-4 text-gray-700">{{ $wallet->currency }}</td>
                         <td class="px-6 py-4 text-gray-500 text-xs">
                             @php $lastTx = $wallet->transactions->first(); @endphp
-                            {{ $lastTx ? $lastTx->created_at->format('M d, Y H:i') : '—' }}
+                            {{ $lastTx ? $lastTx->created_at->inPhilippineTime()->format('M d, Y H:i') : '—' }}
                         </td>
                         <td class="px-6 py-4 text-right">
                             <a aria-label="View details" href="{{ route('admin.wallets.show', $wallet) }}" class="text-blue-600 hover:text-blue-800"><i aria-hidden="true" class="fas fa-eye"></i></a>

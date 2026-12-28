@@ -25,8 +25,8 @@
             <div><span class="text-gray-500">Idempotency Key:</span> <span class="font-mono text-xs">{{ $payout->idempotency_key }}</span></div>
             <div><span class="text-gray-500">PayMongo Reference:</span> <span class="font-mono text-xs">{{ $payout->paymongo_reference ?? '—' }}</span></div>
             <div><span class="text-gray-500">PayMongo Transfer ID:</span> <span class="font-mono text-xs">{{ $payout->paymongo_transfer_id ?? '—' }}</span></div>
-            <div><span class="text-gray-500">Requested At:</span> {{ $payout->requested_at?->format('Y-m-d H:i:s') ?? $payout->created_at->format('Y-m-d H:i:s') }}</div>
-            <div><span class="text-gray-500">Processed At:</span> {{ $payout->processed_at?->format('Y-m-d H:i:s') ?? '—' }}</div>
+            <div><span class="text-gray-500">Requested At:</span> {{ $payout->requested_at?->inPhilippineTime()->format('Y-m-d H:i:s') ?? $payout->created_at->inPhilippineTime()->format('Y-m-d H:i:s') }}</div>
+            <div><span class="text-gray-500">Processed At:</span> {{ $payout->processed_at?->inPhilippineTime()->format('Y-m-d H:i:s') ?? '—' }}</div>
             @if($payout->failure_reason)<div class="col-span-2"><span class="text-gray-500">Failure Reason:</span> <span class="text-red-600">{{ $payout->failure_reason }}</span></div>@endif
         </div>
 

@@ -101,7 +101,8 @@ class DriverAssignmentService
             $score += $distanceScore * 0.4; // 40% weight
 
             // Rating score
-            $rating = $driver->driverProfile->rating ?? 4.0;
+            // 0 means nobody rated this rider yet, not the worst rating.
+            $rating = (float) $driver->driverProfile->rating ?: 4.0;
             $ratingScore = ($rating / 5) * 100;
             $score += $ratingScore * 0.3; // 30% weight
 

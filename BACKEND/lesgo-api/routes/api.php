@@ -165,6 +165,11 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:60,1,payment-webhook')
         ->whereIn('provider', ['xendit', 'paymongo', 'gcash', 'maya']);
 
+    // Admin panel only (signed with a shared secret, no Bearer token)
+    Route::patch('/internal/orders/{orderId}/status', [\App\Http\Controllers\Api\AdminPanelOrderController::class, 'updateStatus'])
+        ->middleware(['throttle:120,1,admin-panel', 'admin.panel'])
+        ->whereNumber('orderId');
+
     // Public Social Media endpoints
     Route::prefix('social')->middleware('throttle:browse')->group(function () {
         Route::get('/shares/{share}/public', [\App\Http\Controllers\Api\SocialMediaController::class, 'publicShare']);
