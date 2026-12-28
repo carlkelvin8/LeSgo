@@ -9,6 +9,7 @@ import '../../../../core/utils/rider_earnings_utils.dart';
 import '../../../../core/utils/share_utils.dart';
 import '../../../provider/main/riderside/rider_earnings_provider.dart';
 import '../../../../core/utils/dark_aware_colors.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class RiderEarningsScreen extends ConsumerWidget {
   const RiderEarningsScreen({super.key});
@@ -128,7 +129,7 @@ class RiderEarningsScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     Text(
-                      'Could not load earnings: $e',
+                      ApiErrorMapper.message(e),
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.red.shade700),
                     ),

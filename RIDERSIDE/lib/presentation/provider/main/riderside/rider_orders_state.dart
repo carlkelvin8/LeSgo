@@ -10,6 +10,9 @@ bool isActiveOrderForDriver(RiderOrder order, int? driverProfileId) {
 
 /// Preserve a locally accepted order only when absent from a paginated response.
 /// A returned terminal status or reassignment always supersedes the local copy.
+///
+/// The first order returned is the one on screen: the one the rider is already
+/// working on, else the oldest. A newer booking never takes its place.
 List<RiderOrder> reconcileActiveOrders(
   List<RiderOrder> fetched,
   RiderOrder? current,
@@ -23,7 +26,12 @@ List<RiderOrder> reconcileActiveOrders(
       !fetched.any((order) => order.id == current.id)) {
     active.add(current);
   }
-  active.sort((a, b) => b.id.compareTo(a.id));
+  active.sort((a, b) {
+    if (a.id == b.id) return 0;
+    if (a.id == current?.id) return -1;
+    if (b.id == current?.id) return 1;
+    return a.id.compareTo(b.id);
+  });
   return active;
 }
 

@@ -27,9 +27,9 @@ class RiderBookingDetailInfo extends ConsumerWidget {
 
   const RiderBookingDetailInfo({super.key, required this.booking});
 
-  bool get _isFoodOrder =>
-      booking.category == BookingCategory.lesEat ||
-      booking.category == BookingCategory.lesBuy;
+  bool get _isFoodOrder => booking.category.isStoreOrder;
+
+  bool get _isTrip => booking.category == BookingCategory.lesRide;
 
   Future<void> _callCustomer(BuildContext context, AppLanguage lang) async {
     final phone = booking.customerPhone;
@@ -87,7 +87,11 @@ class RiderBookingDetailInfo extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
-                    _isFoodOrder ? Icons.storefront : Icons.local_taxi,
+                    _isTrip
+                        ? Icons.local_taxi
+                        : _isFoodOrder
+                        ? Icons.storefront
+                        : Icons.inventory_2_outlined,
                     color: context.acc(const Color(0xFF5F2D82)),
                     size: 28,
                   ),
@@ -98,7 +102,10 @@ class RiderBookingDetailInfo extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _isFoodOrder ? AppLocalization.translate('pickup', lang) : AppLocalization.translate('trip', lang),
+                        AppLocalization.translate(
+                          _isTrip ? 'trip' : 'pickup',
+                          lang,
+                        ),
                         style: TextStyle(
                           fontFamily: 'TT Fors',
                           fontSize: ResponsiveUtils.fontSize(context, 11),

@@ -26,8 +26,7 @@ class RiderBookingMapper {
             ? order.pickupContactPhone.trim()
             : null);
 
-    final isFoodOrder =
-        category == BookingCategory.lesEat || category == BookingCategory.lesBuy;
+    final isFoodOrder = category.isStoreOrder;
 
     return RiderBooking(
       id: order.id.toString(),

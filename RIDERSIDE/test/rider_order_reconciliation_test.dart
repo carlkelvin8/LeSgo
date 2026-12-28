@@ -2,8 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lezgo_rider/domain/models/rider_order.dart';
 import 'package:lezgo_rider/presentation/provider/main/riderside/rider_orders_state.dart';
 
-RiderOrder order(String status, {int driver = 5}) => RiderOrder.fromJson({
-  'id': 42,
+RiderOrder order(String status, {int driver = 5, int id = 42}) =>
+    RiderOrder.fromJson({
+  'id': id,
   'status': status,
   'driver_id': driver,
   'service_id': 1,
@@ -43,6 +44,37 @@ void main() {
   test('fresh status replaces old status without duplicating the booking', () {
     final fresh = order('picked_up');
     expect(reconcileActiveOrders([fresh], order('accepted'), 5), [fresh]);
+  });
+
+  test('a newer booking never replaces the one being delivered', () {
+    final active = reconcileActiveOrders(
+      [order('accepted', id: 43), order('picked_up')],
+      order('accepted'),
+      5,
+    );
+
+    expect(active.map((o) => o.id), [42, 43]);
+    expect(active.first.status, 'picked_up');
+  });
+
+  test('after a restart the older booking comes first', () {
+    final active = reconcileActiveOrders(
+      [order('accepted', id: 43), order('accepted')],
+      null,
+      5,
+    );
+
+    expect(active.map((o) => o.id), [42, 43]);
+  });
+
+  test('the next booking takes over once the current one is finished', () {
+    final active = reconcileActiveOrders(
+      [order('accepted', id: 43), order('completed')],
+      order('picked_up'),
+      5,
+    );
+
+    expect(active.map((o) => o.id), [43]);
   });
 
   test('finished action clears its order id', () {

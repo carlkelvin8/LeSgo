@@ -1,8 +1,16 @@
-enum BookingCategory { lesEat, lesBuy, lesRide }
+enum BookingCategory { lesGo, lesRide, lesEat, lesBuy, lesTransport }
 
 extension BookingCategoryX on BookingCategory {
+  /// The rider collects goods from a store.
+  bool get isStoreOrder =>
+      this == BookingCategory.lesEat || this == BookingCategory.lesBuy;
+
   String get label {
     switch (this) {
+      case BookingCategory.lesGo:
+        return 'LesGo';
+      case BookingCategory.lesTransport:
+        return 'LesTransport';
       case BookingCategory.lesEat:
         return 'LesEat';
       case BookingCategory.lesBuy:
