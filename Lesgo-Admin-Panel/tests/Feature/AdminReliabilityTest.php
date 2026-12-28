@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\DailyMetric;
+use App\Models\DailyReport;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\Payment;
@@ -65,7 +66,7 @@ class AdminReliabilityTest extends TestCase
 
     public function test_analytics_includes_todays_generated_metrics(): void
     {
-        DailyMetric::create(['date' => today(), 'metric_type' => 'operations', 'metric_category' => 'daily', 'metric_key' => 'total_orders', 'metric_value' => 42]);
+        DailyMetric::create(['date' => today(DailyReport::TIMEZONE)->toDateString(), 'metric_type' => 'operations', 'metric_category' => 'daily', 'metric_key' => 'total_orders', 'metric_value' => 42]);
         $this->get(route('admin.analytics.index'))->assertOk()
             ->assertViewHas('todayMetrics', fn ($metrics) => $metrics->flatten()->count() === 1);
     }

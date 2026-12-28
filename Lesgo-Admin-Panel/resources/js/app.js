@@ -65,6 +65,22 @@ Alpine.store('modal', {
     cancel() { this.open = false; }
 });
 
+Alpine.data('totpQr', (uri) => ({
+    svg: '',
+    error: false,
+    async init() {
+        try {
+            const { default: qrcode } = await import('qrcode-generator');
+            const qr = qrcode(0, 'M');
+            qr.addData(uri);
+            qr.make();
+            this.svg = qr.createSvgTag({ scalable: true, margin: 8 });
+        } catch {
+            this.error = true;
+        }
+    }
+}));
+
 Alpine.data('confirmAction', (options = {}) => ({
     open: false,
     title: '',

@@ -17,7 +17,7 @@
         <div class="space-y-3 text-sm">
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Timestamp</span>
-                <span class="text-gray-800">{{ $auditLog->occurred_at?->format('M d, Y H:i:s') ?? '-' }}</span>
+                <span class="text-gray-800">{{ $auditLog->occurred_at?->inPhilippineTime()->format('M d, Y H:i:s') ?? '-' }}</span>
             </div>
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">User</span>

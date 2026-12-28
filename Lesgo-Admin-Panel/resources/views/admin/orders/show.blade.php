@@ -16,7 +16,7 @@
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Driver</span><span>{{ $order->driver?->user?->name ?? 'Unassigned' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Service</span><span>{{ $order->service?->name ?? 'N/A' }}</span></div>
             <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Payment</span><span>{{ ucfirst($order->payment_status) }} ({{ ucfirst($order->payment_method ?? 'N/A') }})</span></div>
-            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Created</span><span>{{ $order->created_at->format('M d, Y H:i') }}</span></div>
+            <div class="flex justify-between border-b pb-2"><span class="text-gray-500">Created</span><span>{{ $order->created_at->inPhilippineTime()->format('M d, Y H:i') }}</span></div>
         </div>
 
         <!-- Addresses -->
@@ -39,11 +39,11 @@
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Actual</p>
-                    <p class="text-lg font-bold text-green-600">₱{{ number_format($order->actual_fare ?? 0, 2) }}</p>
+                    <p class="text-lg font-bold text-green-600">{{ $order->actual_fare === null ? '—' : '₱'.number_format($order->actual_fare, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Platform Fee</p>
-                    <p class="text-lg font-bold text-blue-600">₱{{ number_format($order->platform_fee, 2) }}</p>
+                    <p class="text-lg font-bold text-blue-600">₱{{ number_format((float) $order->platform_share, 2) }}</p>
                 </div>
                 <div class="bg-gray-50 rounded-lg p-3 text-center">
                     <p class="text-xs text-gray-500">Driver Share</p>
@@ -65,7 +65,7 @@
         @forelse($order->proofImageUrls() as $proofUrl)
         <a href="{{ $proofUrl }}" target="_blank" rel="noopener noreferrer" class="block"><img src="{{ $proofUrl }}" alt="Order delivery proof {{ $loop->iteration }}" loading="lazy" referrerpolicy="no-referrer" class="max-h-64 w-full rounded-lg border object-contain"><span class="mt-2 block text-sm text-purple-700">Open proof {{ $loop->iteration }}</span></a>
         @empty<p class="text-sm text-gray-500">Proof records exist, but no supported image link is available.</p>@endforelse
-        </div>@if($order->proof_uploaded_at)<p class="mt-3 text-xs text-gray-500">Uploaded {{ $order->proof_uploaded_at->format('M d, Y H:i') }}</p>@endif</section>
+        </div>@if($order->proof_uploaded_at)<p class="mt-3 text-xs text-gray-500">Uploaded {{ $order->proof_uploaded_at->inPhilippineTime()->format('M d, Y H:i') }}</p>@endif</section>
         @endif
 
         <!-- Update Status -->
@@ -76,14 +76,16 @@
                 @method('PATCH')
                 <div class="flex flex-wrap gap-3 items-end">
                     <div class="flex-1 min-w-[200px]">
-                        <select aria-label="Order status" name="status" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                            @foreach(['pending','accepted','driver_arrived','in_progress','picked_up','completed','cancelled'] as $s)
+                        <select aria-label="Order status" name="status" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            @php($statuses = ['pending', 'driver_arrived_at_pickup', 'in_progress', 'picked_up', 'completed', 'cancelled'])
+                            @unless(in_array($order->status, $statuses, true))<option value="" selected disabled>Choose a new status</option>@endunless
+                            @foreach($statuses as $s)
                                 <option value="{{ $s }}" {{ $order->status === $s ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $s)) }}</option>
                             @endforeach
                         </select>
                     </div>
                     <div class="flex-1 min-w-[200px]">
-                        <input type="text" aria-label="Cancellation reason" name="cancel_reason" placeholder="Cancel reason (if cancelling)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        <input type="text" aria-label="Cancellation reason" name="cancel_reason" maxlength="255" placeholder="Cancel reason (if cancelling)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                     </div>
                     <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg text-sm font-medium">Update</button>
                 </div>
@@ -125,7 +127,7 @@
                             @if($event->event_description)<p class="text-xs text-gray-500">{{ $event->event_description }}</p>@endif
                             @if($event->location_address)<p class="text-xs text-gray-500"><i aria-hidden="true" class="fas fa-location-dot mr-1"></i>{{ $event->location_address }}</p>@endif
                         </div>
-                        <div class="text-right text-xs text-gray-500"><p>{{ $event->event_time?->format('M d, Y H:i') }}</p><p>{{ $event->user?->name ?? 'System' }}</p></div>
+                        <div class="text-right text-xs text-gray-500"><p>{{ $event->event_time?->inPhilippineTime()->format('M d, Y H:i') }}</p><p>{{ $event->user?->name ?? 'System' }}</p></div>
                     </div>
                 @empty
                     <p class="text-gray-400">No tracking events yet. Future admin status changes will appear here.</p>

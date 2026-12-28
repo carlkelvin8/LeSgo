@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\AdminRole;
 use App\Models\AuditLog;
+use App\Models\DailyReport;
 use App\Models\User;
 use App\Support\CsvFormatter;
 use App\Traits\SearchEscaping;
@@ -410,7 +411,7 @@ class UserController extends Controller
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="'.($tab === 'customers' ? 'users' : $tab).'_export_' . now()->format('Y-m-d_His') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="'.($tab === 'customers' ? 'users' : $tab).'_export_' . now(DailyReport::TIMEZONE)->format('Y-m-d_His') . '.csv"',
             'Cache-Control' => 'no-cache, no-store, must-revalidate',
         ];
 
@@ -428,7 +429,7 @@ class UserController extends Controller
                         CsvFormatter::cell($user->role),
                         CsvFormatter::cell($user->admin_role ?? ''),
                         $user->is_active ? 'Active' : 'Inactive',
-                        $user->created_at->format('Y-m-d H:i:s'),
+                        $user->created_at->inPhilippineTime()->format('Y-m-d H:i:s'),
                     ]);
                 }
             });

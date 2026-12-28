@@ -14,6 +14,10 @@ return [
     |
     */
 
+    'lesgo_api' => [
+        'base_url' => env('LESGO_API_BASE_URL'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

@@ -56,7 +56,7 @@
             </div>
             <div class="flex justify-between border-b pb-2">
                 <span class="text-gray-500">Joined</span>
-                <span class="text-gray-800">{{ $user->created_at->format('M d, Y') }}</span>
+                <span class="text-gray-800">{{ $user->created_at->inPhilippineTime()->format('M d, Y') }}</span>
             </div>
             <div class="flex justify-between">
                 <span class="text-gray-500">Last Updated</span>
@@ -118,7 +118,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <p class="font-medium text-gray-800">Government ID</p>
-                                <p class="text-xs text-gray-500">Submitted {{ ($verification->submitted_at ?? $verification->created_at)?->format('M d, Y') ?? 'date unavailable' }}</p>
+                                <p class="text-xs text-gray-500">Submitted {{ ($verification->submitted_at ?? $verification->created_at)?->inPhilippineTime()->format('M d, Y') ?? 'date unavailable' }}</p>
                             </div>
                             <x-status-badge :status="$verification->status" />
                         </div>

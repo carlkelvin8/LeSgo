@@ -84,10 +84,10 @@
                                 <span class="px-2 py-1 text-xs rounded-full bg-gray-100 text-gray-600">No Record</span>
                             @elseif($fee->isPaid())
                                 <span class="px-2 py-1 text-xs rounded-full bg-green-100 text-green-700">Paid</span>
-                                <span class="block mt-1 text-xs text-gray-400">PayMongo · {{ $fee->payment_date?->format('M d, Y') ?? 'verified' }}</span>
+                                <span class="block mt-1 text-xs text-gray-400">PayMongo · {{ $fee->payment_date?->inPhilippineTime()->format('M d, Y') ?? 'verified' }}</span>
                             @elseif($fee->isWaived())
                                 <span class="px-2 py-1 text-xs rounded-full bg-purple-100 text-purple-700">Waived</span>
-                                <span class="block mt-1 text-xs text-gray-400">Admin · {{ $fee->waived_at?->format('M d, Y') ?? 'recorded' }}</span>
+                                <span class="block mt-1 text-xs text-gray-400">Admin · {{ $fee->waived_at?->inPhilippineTime()->format('M d, Y') ?? 'recorded' }}</span>
                             @else
                                 <span class="px-2 py-1 text-xs rounded-full {{ $fee->payment_status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700' }}">{{ ucfirst($fee->payment_status) }}</span>
                                 <span class="block mt-1 text-xs text-gray-400">Not paid</span>

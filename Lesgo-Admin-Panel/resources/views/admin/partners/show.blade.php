@@ -90,8 +90,8 @@
                 <div><p class="text-gray-500">Payment Status</p><span class="px-2 py-1 text-xs rounded-full {{ $registrationFee->payment_status==='paid' ? 'bg-green-100 text-green-700' : ($registrationFee->payment_status==='pending' ? 'bg-blue-100 text-blue-700' : ($registrationFee->payment_status==='failed' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700')) }}">{{ ucfirst($registrationFee->payment_status) }}</span></div>
                 <div><p class="text-gray-500">Application</p><span class="px-2 py-1 text-xs rounded-full {{ $registrationFee->application_status==='approved' ? 'bg-green-100 text-green-700' : ($registrationFee->application_status==='rejected' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700') }}">{{ ucfirst($registrationFee->application_status) }}</span></div>
                 <div class="col-span-2"><p class="text-gray-500">PayMongo Reference</p><p class="font-mono text-xs break-all">{{ $registrationFee->paymongo_reference ?? '—' }}</p>@if($registrationFee->checkout_url)<a href="{{ $registrationFee->checkout_url }}" target="_blank" class="text-xs text-blue-600 hover:underline">View Checkout URL</a>@endif</div>
-                <div><p class="text-gray-500">Payment Date</p><p class="text-sm">{{ $registrationFee->payment_date?->format('M d, Y H:i') ?? '—' }}</p></div>
-                <div><p class="text-gray-500">Activated At</p><p class="text-sm">{{ $registrationFee->activated_at?->format('M d, Y H:i') ?? '—' }}</p></div>
+                <div><p class="text-gray-500">Payment Date</p><p class="text-sm">{{ $registrationFee->payment_date?->inPhilippineTime()->format('M d, Y H:i') ?? '—' }}</p></div>
+                <div><p class="text-gray-500">Activated At</p><p class="text-sm">{{ $registrationFee->activated_at?->inPhilippineTime()->format('M d, Y H:i') ?? '—' }}</p></div>
             </div>
             <div class="mt-4 flex gap-2">
                 @if($registrationFee->application_status !== 'approved')

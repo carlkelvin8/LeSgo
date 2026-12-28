@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\DailyReport;
 use App\Models\Wallet;
 use App\Models\WalletTopUp;
 use App\Models\WalletTransaction;
@@ -175,11 +176,11 @@ class WalletController extends Controller
         }
 
         if ($request->filled('date_from')) {
-            $query->where('created_at', '>=', $request->date_from);
+            $query->where('created_at', '>=', DailyReport::dayBounds($request->input('date_from'))[0]);
         }
 
         if ($request->filled('date_to')) {
-            $query->where('created_at', '<=', $request->date_to.' 23:59:59');
+            $query->where('created_at', '<=', DailyReport::dayBounds($request->input('date_to'))[1]);
         }
 
         $transactions = $query->latest()->orderByDesc('id')->paginate(20)->withQueryString();

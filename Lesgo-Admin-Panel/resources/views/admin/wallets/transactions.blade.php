@@ -42,7 +42,7 @@
                         <td class="px-6 py-4 text-gray-500">₱{{ number_format($tx->balance_after, 2) }}</td>
                         <td class="px-6 py-4 text-gray-700 text-xs max-w-[200px] truncate">{{ $tx->description ?? '—' }}</td>
                         <td class="px-6 py-4 text-gray-500 text-xs">{{ $tx->reference ?? '—' }}</td>
-                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $tx->created_at->format('M d, Y H:i') }}</td>
+                        <td class="px-6 py-4 text-gray-500 text-xs">{{ $tx->created_at->inPhilippineTime()->format('M d, Y H:i') }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="7"><x-empty-state icon="fa-wallet" title="No transactions found" description="Wallet transactions will appear here." /></td></tr>
