@@ -114,7 +114,7 @@ void main() {
             } else if (request.path.endsWith('/me')) {
               body = {
                 'success': true,
-                'data': {'id': myId},
+                'user': {'id': myId},
               };
             } else {
               body = {'success': false};
@@ -218,11 +218,44 @@ void main() {
     );
     addTearDown(finding.dispose);
 
-    // The whole search window still passes before it gives up.
-    await finding.startFindingDriver('5', 'lesgo');
+    unawaitedSearch(finding.startFindingDriver('5', 'lesgo'));
+    await until(() => finding.debugState.takingLong);
 
-    expect(finding.debugState.error, contains('No driver available'));
     expect(singleRequests, lessThanOrEqualTo(3));
+  });
+
+  test('the search stays open as long as the order does', () async {
+    final finding = DriverFindingNotifier(
+      pollInterval: const Duration(milliseconds: 5),
+      isLive: () => false,
+    );
+    addTearDown(finding.dispose);
+    unawaitedSearch(finding.startFindingDriver('5', 'lesgo'));
+    await until(() => finding.debugState.takingLong);
+
+    // The paid order still waits for riders, so this is not a failure.
+    expect(finding.debugState.isSearching, isTrue);
+    expect(finding.debugState.error, isNull);
+
+    single = _order(5, 'accepted', driver: 3);
+    await until(() => finding.debugState.driverFound);
+    expect(finding.debugState.takingLong, isFalse);
+  });
+
+  test('leaving the screen ends the search', () async {
+    final finding = DriverFindingNotifier(
+      pollInterval: const Duration(milliseconds: 5),
+      isLive: () => false,
+    );
+    addTearDown(finding.dispose);
+    unawaitedSearch(finding.startFindingDriver('5', 'lesgo'));
+    await until(() => singleRequests > 1);
+
+    finding.stop('5');
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final asked = singleRequests;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(singleRequests, asked);
   });
 
   test('history updates in place and keeps pages already loaded', () async {

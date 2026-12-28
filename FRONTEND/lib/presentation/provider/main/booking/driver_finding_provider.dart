@@ -21,6 +21,13 @@ class DriverFindingState {
   final String? error;
   final String? orderId;
 
+  /// Nobody accepted within the usual time. The order is still open and the
+  /// search goes on; only the message changes.
+  final bool takingLong;
+
+  /// The order ended without a driver, so there is nothing left to retry.
+  final bool closed;
+
   DriverFindingState({
     this.isSearching = false,
     this.driverFound = false,
@@ -32,6 +39,8 @@ class DriverFindingState {
     this.driverRating,
     this.error,
     this.orderId,
+    this.takingLong = false,
+    this.closed = false,
   });
 
   DriverInfo? get driverInfo {
@@ -56,6 +65,7 @@ class DriverFindingState {
     double? driverRating,
     String? error,
     String? orderId,
+    bool? takingLong,
     bool clearError = false,
   }) {
     return DriverFindingState(
@@ -69,6 +79,8 @@ class DriverFindingState {
       driverRating: driverRating ?? this.driverRating,
       error: clearError ? null : (error ?? this.error),
       orderId: orderId ?? this.orderId,
+      takingLong: takingLong ?? this.takingLong,
+      closed: closed,
     );
   }
 }
@@ -212,6 +224,7 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
     state = DriverFindingState(
       orderId: state.orderId,
       error: 'Order was cancelled.',
+      closed: true,
     );
   }
 
@@ -239,16 +252,24 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
   }
 
   Future<void> _pollForDriverAssignment(String orderId, int token) async {
-    const maxAttempts = 20;
+    // About a minute at the default interval.
+    const usualAttempts = 20;
     var attempts = 0;
     var pollErrors = 0;
 
-    while (attempts < maxAttempts) {
+    // The server keeps offering the order to riders until it is accepted or
+    // cancelled, so the search ends only then or when the screen closes.
+    while (true) {
       final timedOut = await _nextCheck();
       if (!_isCurrent(token)) return;
       // Early checks must not shorten how long the search lasts.
       if (timedOut) {
         attempts++;
+        if (attempts == usualAttempts) {
+          state = state.copyWith(takingLong: true);
+        }
+        // Go easy on the server once the wait is long.
+        if (attempts > usualAttempts && attempts % 3 != 0) continue;
         if (!_fallback.due(live: _isLive())) continue;
       }
 
@@ -286,13 +307,6 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
         }
       }
     }
-
-    if (!_isCurrent(token)) return;
-    state = state.copyWith(
-      isSearching: false,
-      driverFound: false,
-      error: 'No driver available at the moment. Please try again later.',
-    );
   }
 
   Future<bool> cancelOrder(
@@ -319,6 +333,11 @@ class DriverFindingNotifier extends StateNotifier<DriverFindingState> {
       }
       return false;
     }
+  }
+
+  /// The search screen closed. A newer search for another order keeps running.
+  void stop(String orderId) {
+    if (state.orderId == orderId) _pollToken++;
   }
 
   void reset() {

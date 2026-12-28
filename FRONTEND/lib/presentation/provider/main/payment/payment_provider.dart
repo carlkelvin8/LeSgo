@@ -6,6 +6,7 @@ import '../../../../data/data_source/dto/payment/payment_dto.dart';
 import '../../../../data/data_source/dto/payment/create_payment_request_dto.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/utils/snackbar_utils.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class PaymentState {
   final List<PaymentDto> payments;
@@ -108,7 +109,7 @@ class PaymentNotifier extends StateNotifier<PaymentState> {
         );
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 
@@ -167,7 +168,7 @@ class PaymentNotifier extends StateNotifier<PaymentState> {
         return null;
       }
     } catch (e) {
-      state = state.copyWith(isCreating: false, error: e.toString());
+      state = state.copyWith(isCreating: false, error: ApiErrorMapper.message(e));
 
       if (context != null && context.mounted) {
         SnackBarUtils.showError(
@@ -199,7 +200,7 @@ class PaymentNotifier extends StateNotifier<PaymentState> {
         );
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 

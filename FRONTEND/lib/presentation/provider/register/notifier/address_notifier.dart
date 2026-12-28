@@ -5,6 +5,7 @@ import '../../../../core/services/address_geocoder.dart';
 import '../../../../core/utils/ph_address.dart';
 import 'register_state.dart';
 import '../../../../domain/entities/auth/register/address_request.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 mixin AddressNotifier on StateNotifier<RegisterState> {
   Future<void> getCurrentLocation() async {
@@ -44,7 +45,7 @@ mixin AddressNotifier on StateNotifier<RegisterState> {
         isLoading: false,
       );
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
     }
   }
 
@@ -116,7 +117,7 @@ mixin AddressNotifier on StateNotifier<RegisterState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to get address: ${e.toString()}',
+        error: ApiErrorMapper.message(e),
       );
     } finally {
       state = state.copyWith(isLoading: false);
@@ -306,7 +307,7 @@ mixin AddressNotifier on StateNotifier<RegisterState> {
       return true;
     } catch (e) {
       print('❌ ERROR saveAddress: $e');
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
       return false;
     }
   }

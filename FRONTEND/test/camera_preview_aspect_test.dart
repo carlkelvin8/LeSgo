@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lesgo/core/theme/app_theme.dart';
 import 'package:lesgo/presentation/widgets/common/camera_capture_screen.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -96,6 +97,35 @@ void main() {
   });
 
   tearDown(() => CameraPlatform.instance = original);
+
+  for (final (mode, theme) in [
+    ('light', AppTheme.light),
+    ('dark', AppTheme.dark),
+  ]) {
+    testWidgets('the title is white on the black bar in $mode mode', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const CameraCaptureScreen(
+            lensDirection: CameraLensDirection.front,
+            title: 'Live selfie',
+            helpText: 'Center your face',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final title = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('Live selfie'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(title.text.style!.color, Colors.white);
+    });
+  }
 
   testWidgets('returning to the app reopens the registration camera', (
     tester,

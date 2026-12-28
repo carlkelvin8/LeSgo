@@ -1,47 +1,32 @@
-import 'package:json_annotation/json_annotation.dart';
-
-part 'review_dto.g.dart';
-
-@JsonSerializable()
+/// A customer's rating of a completed order, as the server sends it.
 class ReviewDto {
   final int id;
-  @JsonKey(name: 'user_id')
-  final int userId;
-  @JsonKey(name: 'reviewable_type')
-  final String reviewableType;
-  @JsonKey(name: 'reviewable_id')
-  final int reviewableId;
   final int rating;
   final String? comment;
-  @JsonKey(name: 'helpful_count')
-  final int helpfulCount;
-  @JsonKey(name: 'created_at')
   final String createdAt;
-  @JsonKey(name: 'updated_at')
-  final String updatedAt;
-  
-  // Optional user info
-  @JsonKey(name: 'user_name')
+
+  /// Null when the review is anonymous.
   final String? userName;
-  @JsonKey(name: 'user_photo')
   final String? userPhoto;
 
-  ReviewDto({
+  const ReviewDto({
     required this.id,
-    required this.userId,
-    required this.reviewableType,
-    required this.reviewableId,
     required this.rating,
-    this.comment,
-    required this.helpfulCount,
     required this.createdAt,
-    required this.updatedAt,
+    this.comment,
     this.userName,
     this.userPhoto,
   });
 
-  factory ReviewDto.fromJson(Map<String, dynamic> json) =>
-      _$ReviewDtoFromJson(json);
-
-  Map<String, dynamic> toJson() => _$ReviewDtoToJson(this);
+  factory ReviewDto.fromJson(Map<String, dynamic> json) {
+    final user = json['user'];
+    return ReviewDto(
+      id: (json['id'] as num).toInt(),
+      rating: (json['overall_rating'] as num).toInt(),
+      comment: json['review_comment'] as String?,
+      createdAt: json['created_at'] as String,
+      userName: user is Map ? user['name'] as String? : null,
+      userPhoto: user is Map ? user['profile_photo_url'] as String? : null,
+    );
+  }
 }

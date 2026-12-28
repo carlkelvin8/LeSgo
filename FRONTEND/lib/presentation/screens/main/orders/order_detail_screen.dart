@@ -28,6 +28,7 @@ import '../../../../data/data_source/dto/order/order_dto.dart';
 import '../../tracking/live_tracking_screen.dart';
 import '../../../../data/data_source/tracking_remote_datasource.dart';
 import '../../../../core/di/injection.dart';
+import '../../../widgets/review/rate_order_card.dart';
 
 class OrderDetailScreen extends ConsumerStatefulWidget {
   final int orderId;
@@ -363,6 +364,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                     ),
                     const SizedBox(height: 28),
                     Reveal(index: 3, child: _buildReceipt(order)),
+                    if (order.status == 'completed') ...[
+                      const SizedBox(height: 16),
+                      RateOrderCard(orderId: order.id),
+                    ],
                     if (_proofImages.isNotEmpty) ...[
                       const SizedBox(height: 28),
                       Reveal(

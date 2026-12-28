@@ -207,7 +207,11 @@ class LesrideNotifier extends StateNotifier<LesrideState> {
 
   Future<void> onMapTap(LatLng latLng) async {
     if (!state.isFullscreen) {
-      return; // Block marker moves when not in fullscreen selection.
+      // The small map never moves a pin; it only opens the first selection.
+      if (_ref.read(lesrideLocationProvider).destinationLocation == null) {
+        openDestinationSelection();
+      }
+      return;
     }
 
     if (state.selectingDestination) {

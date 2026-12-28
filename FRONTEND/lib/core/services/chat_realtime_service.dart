@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
+import 'package:lesgo_shared/lesgo_shared.dart' show userIdFromProfile;
 
 import '../constants/polling_intervals.dart';
 import '../di/local_storage_service.dart';
@@ -115,8 +116,7 @@ class ChatRealtimeService {
     try {
       if (_localStorage.token == null) return null;
       final me = await _dioClient.dio.get(ApiConstants.authMe);
-      final data = me.data['data'] as Map<String, dynamic>? ?? {};
-      _userId = (data['id'] as num?)?.toInt();
+      _userId = userIdFromProfile(me.data);
       return _userId;
     } catch (_) {
       return null;

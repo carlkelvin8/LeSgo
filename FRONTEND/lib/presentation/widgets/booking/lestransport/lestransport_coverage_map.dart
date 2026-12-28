@@ -9,6 +9,7 @@ import '../../../../core/di/injection.dart';
 import '../../../../core/utils/responsive_utils.dart';
 import '../../../../data/data_source/dto/geofence/geofence_dto.dart';
 import '../../../../data/data_source/geofence_remote_datasource.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class LestransportCoverageMap extends ConsumerStatefulWidget {
   const LestransportCoverageMap({super.key});
@@ -41,7 +42,7 @@ class _LestransportCoverageMapState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = ApiErrorMapper.message(e);
         _loading = false;
       });
     }

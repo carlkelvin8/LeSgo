@@ -28,20 +28,24 @@ class RatingStars extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: List.generate(5, (index) {
         final isActive = index < rating;
-        return GestureDetector(
-          onTap: enabled && onRatingChanged != null
-              ? () => onRatingChanged!(index + 1)
-              : null,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: ResponsiveUtils.spacing(context, 4),
-            ),
-            child: Icon(
-              isActive ? Icons.star : Icons.star_border,
-              size: size,
-              color: isActive
-                  ? activeColor
-                  : AppColors.foreground(context, inactiveColor),
+        final interactive = enabled && onRatingChanged != null;
+        return Semantics(
+          button: interactive,
+          selected: index + 1 == rating,
+          label: index == 0 ? '1 star' : '${index + 1} stars',
+          child: GestureDetector(
+            onTap: interactive ? () => onRatingChanged!(index + 1) : null,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveUtils.spacing(context, 4),
+              ),
+              child: Icon(
+                isActive ? Icons.star : Icons.star_border,
+                size: size,
+                color: isActive
+                    ? activeColor
+                    : AppColors.foreground(context, inactiveColor),
+              ),
             ),
           ),
         );
@@ -77,7 +81,9 @@ class RatingStarsDisplay extends StatelessWidget {
           final isHalf = !isActive && index < rating.ceil() && rating % 1 != 0;
 
           return Icon(
-            isHalf ? Icons.star_half : (isActive ? Icons.star : Icons.star_border),
+            isHalf
+                ? Icons.star_half
+                : (isActive ? Icons.star : Icons.star_border),
             size: size,
             color: (isActive || isHalf)
                 ? activeColor

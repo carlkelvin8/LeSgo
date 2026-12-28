@@ -145,7 +145,7 @@ mixin OtpNotifier on StateNotifier<RegisterState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: 'Failed to cancel OTP: ${e.toString()}',
+        error: ApiErrorMapper.message(e),
       );
       return false;
     }

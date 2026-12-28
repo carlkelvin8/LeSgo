@@ -6,6 +6,7 @@ import '../../../core/constants/routers/app_router.dart';
 import '../../../core/constants/routers/auth/auth_routes.dart';
 import '../../provider/auth/auth_provider.dart';
 import '../global/confirm_dialog.dart';
+import '../../../core/utils/api_error_mapper.dart';
 
 class DrawerLogoutButton extends ConsumerWidget {
   const DrawerLogoutButton({super.key});
@@ -32,7 +33,7 @@ class DrawerLogoutButton extends ConsumerWidget {
                 }
               } catch (e) {
                 if (context.mounted) {
-                  final errorMessage = e.toString().replaceFirst(
+                  final errorMessage = ApiErrorMapper.message(e).replaceFirst(
                     'Exception: ',
                     '',
                   );

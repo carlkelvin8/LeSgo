@@ -104,7 +104,7 @@ class PaymentGatewayNotifier extends StateNotifier<PaymentGatewayState> {
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
-        error: e.toString(),
+        error: ApiErrorMapper.message(e),
         canUseWallet: false,
       );
 
@@ -135,7 +135,7 @@ class PaymentGatewayNotifier extends StateNotifier<PaymentGatewayState> {
 
       state = state.copyWith(walletThreshold: threshold, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(isLoading: false, error: ApiErrorMapper.message(e));
 
       if (context != null && context.mounted) {
         SnackBarUtils.showError(
@@ -259,7 +259,7 @@ class PaymentGatewayNotifier extends StateNotifier<PaymentGatewayState> {
         return null;
       }
     } catch (e) {
-      state = state.copyWith(isCheckingStatus: false, error: e.toString());
+      state = state.copyWith(isCheckingStatus: false, error: ApiErrorMapper.message(e));
 
       if (context != null && context.mounted) {
         SnackBarUtils.showError(

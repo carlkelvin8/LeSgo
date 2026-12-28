@@ -5,6 +5,7 @@ import '../../core/network/dio_client.dart';
 import '../../core/utils/driver_display_utils.dart';
 import 'dto/tracking/tracking_response_dto.dart';
 import 'dto/tracking/tracking_dto.dart';
+import '../../core/utils/api_error_mapper.dart';
 
 @lazySingleton
 class TrackingRemoteDataSource {
@@ -69,7 +70,7 @@ class TrackingRemoteDataSource {
       final body = response.data as Map<String, dynamic>;
       return {'success': true, 'data': body['data'] ?? body};
     } catch (e) {
-      return {'success': false, 'data': null, 'error': e.toString()};
+      return {'success': false, 'data': null, 'error': ApiErrorMapper.message(e)};
     }
   }
 

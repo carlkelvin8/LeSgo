@@ -16,6 +16,8 @@ import '../../../../provider/tracking/live_tracking_provider.dart';
 import '../../../../provider/main/profile/profile_provider.dart';
 import '../../../../widgets/tracking/order_status_timeline.dart';
 import '../../../../widgets/tracking/driver_info_card.dart';
+import '../../../../widgets/tracking/tracking_sheet_layout.dart';
+import '../../../../widgets/review/rate_order_card.dart';
 import '../../../../widgets/orders/cancel_order_dialog.dart';
 import '../../../../../core/utils/booking_geo_utils.dart';
 import '../../../../widgets/chat/order_chat_widget.dart';
@@ -399,9 +401,10 @@ class _LesbuyOrderTrackingScreenState
             right: 0,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 300),
-              height: _isBottomSheetExpanded
-                  ? (MediaQuery.sizeOf(context).height * 0.8).clamp(440, 640)
-                  : (MediaQuery.sizeOf(context).height * 0.28).clamp(160, 280),
+              height: trackingSheetHeight(
+                context,
+                expanded: _isBottomSheetExpanded,
+              ),
               decoration: BoxDecoration(
                 color: AppColors.surface(context, Colors.white),
                 borderRadius: const BorderRadius.vertical(
@@ -453,14 +456,21 @@ class _LesbuyOrderTrackingScreenState
 
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: EdgeInsets.all(
+                      padding: trackingSheetPadding(
+                        context,
                         ResponsiveUtils.spacing(context, 20),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (trackingState.orderStatus == 'completed') ...[
+                            RateOrderCard(orderId: int.parse(widget.orderId)),
+                            SizedBox(
+                              height: ResponsiveUtils.spacing(context, 16),
+                            ),
+                          ],
                           // ETA Section (if available)
-                          if (trackingState.eta != null) ...[
+                          if (trackingState.showsEta) ...[
                             Container(
                               width: double.infinity,
                               padding: EdgeInsets.all(

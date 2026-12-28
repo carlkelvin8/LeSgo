@@ -31,12 +31,15 @@ class RememberMeCheckbox extends StatelessWidget {
           ),
         ),
         SizedBox(width: ResponsiveUtils.spacing(context, 8)),
-        Text(
-          text,
-          style: TextStyle(
-            fontFamily: 'TT Fors',
-            fontSize: ResponsiveUtils.fontSize(context, 13),
-            color: AppColors.foreground(context, Colors.grey[700]!),
+        GestureDetector(
+          onTap: () => onChanged(!value),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontFamily: 'TT Fors',
+              fontSize: ResponsiveUtils.fontSize(context, 13),
+              color: AppColors.foreground(context, Colors.grey[700]!),
+            ),
           ),
         ),
       ],

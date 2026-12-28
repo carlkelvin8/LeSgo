@@ -10,12 +10,18 @@ class DriverFindingWidget extends ConsumerWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onDriverFound;
 
+  /// The usual wait is over but the order is still open.
+  final bool takingLong;
+  final VoidCallback? onLeave;
+
   const DriverFindingWidget({
     super.key,
     required this.orderId,
     required this.orderType,
     this.onCancel,
     this.onDriverFound,
+    this.takingLong = false,
+    this.onLeave,
   });
 
   @override
@@ -32,7 +38,10 @@ class DriverFindingWidget extends ConsumerWidget {
           SizedBox(height: ResponsiveUtils.spacing(context, 12)),
           _buildSubtitle(context),
           SizedBox(height: ResponsiveUtils.spacing(context, 32)),
-          _buildEstimatedTime(context),
+          if (!takingLong)
+            _buildEstimatedTime(context)
+          else if (onLeave != null)
+            _buildLeaveButton(context),
           SizedBox(height: ResponsiveUtils.spacing(context, 24)),
           if (onCancel != null) _buildCancelButton(context),
         ],
@@ -46,7 +55,10 @@ class DriverFindingWidget extends ConsumerWidget {
       height: ResponsiveUtils.spacing(context, 120),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: AppColors.accent(context, Color(0xFF5F2D82)).withValues(alpha: 0.1),
+        color: AppColors.accent(
+          context,
+          Color(0xFF5F2D82),
+        ).withValues(alpha: 0.1),
       ),
       child: Stack(
         alignment: Alignment.center,
@@ -59,7 +71,10 @@ class DriverFindingWidget extends ConsumerWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: AppColors.accent(context, Color(0xFF5F2D82)).withValues(alpha: 0.3),
+                color: AppColors.accent(
+                  context,
+                  Color(0xFF5F2D82),
+                ).withValues(alpha: 0.3),
                 width: 2,
               ),
             ),
@@ -85,7 +100,7 @@ class DriverFindingWidget extends ConsumerWidget {
 
   Widget _buildTitle(BuildContext context) {
     return Text(
-      'Finding your driver...',
+      takingLong ? 'Still looking for a driver' : 'Finding your driver...',
       style: TextStyle(
         fontFamily: 'TT Fors',
         fontSize: ResponsiveUtils.fontSize(context, 20),
@@ -98,7 +113,10 @@ class DriverFindingWidget extends ConsumerWidget {
 
   Widget _buildSubtitle(BuildContext context) {
     return Text(
-      'We\'re looking for the best driver near you for your $orderType order.',
+      takingLong
+          ? 'Drivers near you are busy right now. Your $orderType order is still '
+                'open, so please don\'t book again. We\'ll keep looking.'
+          : 'We\'re looking for the best driver near you for your $orderType order.',
       style: TextStyle(
         fontFamily: 'TT Fors',
         fontSize: ResponsiveUtils.fontSize(context, 14),
@@ -137,6 +155,28 @@ class DriverFindingWidget extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLeaveButton(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onLeave,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.buttonFill(context),
+        foregroundColor: AppColors.onButton(context),
+        minimumSize: const Size(0, 48),
+        padding: EdgeInsets.symmetric(
+          horizontal: ResponsiveUtils.spacing(context, 24),
+        ),
+      ),
+      child: Text(
+        'Follow it from Home',
+        style: TextStyle(
+          fontFamily: 'TT Fors',
+          fontSize: ResponsiveUtils.fontSize(context, 14),
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

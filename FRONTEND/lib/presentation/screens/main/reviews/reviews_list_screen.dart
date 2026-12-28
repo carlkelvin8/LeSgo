@@ -136,14 +136,7 @@ class _ReviewsListScreenState extends ConsumerState<ReviewsListScreen> {
                   itemCount: reviewState.reviews.length,
                   itemBuilder: (context, index) {
                     final review = reviewState.reviews[index];
-                    return ReviewCard(
-                      review: review,
-                      onHelpful: () {
-                        ref
-                            .read(reviewProvider.notifier)
-                            .markHelpful(review.id);
-                      },
-                    );
+                    return ReviewCard(review: review);
                   },
                 ),
               ),

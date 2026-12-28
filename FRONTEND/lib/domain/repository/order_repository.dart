@@ -24,6 +24,4 @@ abstract class OrderRepository {
   /// Get active orders for the current user.
   Future<List<OrderDto>> getActiveOrders();
 
-  /// Get order receipt.
-  Future<Map<String, dynamic>> getOrderReceipt(int orderId);
 }

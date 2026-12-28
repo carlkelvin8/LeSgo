@@ -8,6 +8,7 @@ import '../../../../core/services/address_geocoder.dart';
 import '../../../../core/utils/ph_address.dart';
 import '../../../../core/utils/booking_geo_utils.dart';
 import '../../../../core/utils/directions_route_service.dart';
+import '../../../../core/utils/api_error_mapper.dart';
 
 class LesgoLocationState {
   final LatLng? currentLocation;
@@ -515,7 +516,7 @@ class LesgoLocationNotifier extends StateNotifier<LesgoLocationState> {
         distanceInKm: distanceInKm,
         durationInSeconds: (distanceInKm * 180).round(),
         isLoadingRoute: false,
-        error: e.toString(),
+        error: ApiErrorMapper.message(e),
       );
     }
   }

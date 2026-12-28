@@ -4,6 +4,7 @@ import '../../core/constants/api_constants.dart';
 import '../../core/network/dio_client.dart';
 import 'dto/service/service_response_dto.dart';
 import 'dto/service/services_response_dto.dart';
+import '../../core/utils/api_error_mapper.dart';
 
 @lazySingleton
 class ServiceRemoteDataSource {
@@ -50,7 +51,7 @@ class ServiceRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return ServicesResponseDto.withError(e.toString());
+      return ServicesResponseDto.withError(ApiErrorMapper.message(e));
     }
   }
 
@@ -75,7 +76,7 @@ class ServiceRemoteDataSource {
         e.message ?? 'An unexpected network error occurred',
       );
     } catch (e) {
-      return ServiceResponseDto.withError(e.toString());
+      return ServiceResponseDto.withError(ApiErrorMapper.message(e));
     }
   }
 }

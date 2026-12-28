@@ -56,9 +56,4 @@ class OrderRepositoryImpl implements OrderRepository {
     return response.data;
   }
 
-  @override
-  Future<Map<String, dynamic>> getOrderReceipt(int orderId) async {
-    final response = await _remoteDataSource.getOrderReceipt(orderId);
-    return response.toJson();
-  }
 }

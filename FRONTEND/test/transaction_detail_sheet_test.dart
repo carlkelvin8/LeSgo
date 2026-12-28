@@ -2,12 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lesgo/core/di/injection.dart';
 import 'package:lesgo/data/data_source/order_remote_datasource.dart';
+import 'package:lesgo/data/data_source/review_remote_datasource.dart';
 import 'package:lesgo/domain/entities/transactions/transaction.dart';
 import 'package:lesgo/presentation/widgets/transactions/order_transaction_detail_sheet.dart';
 
 class _Orders implements OrderRemoteDataSource {
   @override
   Future<List<String>> fetchProofImages(int orderId) async => [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Reviews implements ReviewRemoteDataSource {
+  @override
+  Future<bool> isOrderReviewed(int orderId) async => false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -53,7 +62,10 @@ Future<void> _open(WidgetTester tester, Transaction t) async {
 }
 
 void main() {
-  setUp(() => getIt.registerSingleton<OrderRemoteDataSource>(_Orders()));
+  setUp(() {
+    getIt.registerSingleton<OrderRemoteDataSource>(_Orders());
+    getIt.registerSingleton<ReviewRemoteDataSource>(_Reviews());
+  });
   tearDown(getIt.reset);
 
   testWidgets('never shows the order number and explains a cancelled order', (tester) async {

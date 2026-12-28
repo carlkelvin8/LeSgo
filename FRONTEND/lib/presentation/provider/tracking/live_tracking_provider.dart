@@ -101,6 +101,7 @@ class LiveTrackingState {
 
   bool get hasDriverLocation => driverLocation != null;
   bool get hasRoute => polylines.isNotEmpty;
+  bool get showsEta => eta != null && isOrderActive;
   bool get isOrderActive =>
       orderStatus != 'completed' &&
       orderStatus != 'cancelled' &&

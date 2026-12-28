@@ -10,6 +10,7 @@ import '../../widgets/offers/offer_card.dart';
 import '../../widgets/offers/offers_empty_state.dart';
 import '../../widgets/offers/offers_filter_bar.dart';
 import '../../widgets/offers/offers_header.dart';
+import '../../../core/utils/api_error_mapper.dart';
 
 class OffersScreen extends ConsumerWidget {
   const OffersScreen({super.key});
@@ -100,10 +101,7 @@ class OffersScreen extends ConsumerWidget {
                                 }
                               } catch (e) {
                                 if (context.mounted) {
-                                  final message = e.toString().replaceFirst(
-                                    'Exception: ',
-                                    '',
-                                  );
+                                  final message = ApiErrorMapper.message(e);
                                   SnackBarUtils.showError(context, message);
                                 }
                               }

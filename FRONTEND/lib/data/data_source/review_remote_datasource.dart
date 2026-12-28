@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/network/dio_client.dart';
@@ -27,14 +28,28 @@ class ReviewRemoteDataSource {
     }
   }
 
-  /// Create a review for an order
+  /// Whether the customer already rated this order. False when it cannot be
+  /// told: the server refuses a second rating anyway.
+  Future<bool> isOrderReviewed(int orderId) async {
+    try {
+      final response = await _dioClient.dio.get(ApiConstants.orderById(orderId));
+      final data = response.data is Map ? response.data['data'] : null;
+      return data is Map && data['reviews_exists'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Create a review for an order. True also when it was rated before, for
+  /// example on another phone.
   Future<bool> createReview(CreateReviewRequestDto request) async {
     final dio = _dioClient.dio;
     try {
       await dio.post('/v1/reviews', data: request.toJson());
       return true;
     } catch (e) {
-      throw Exception('Failed to create review: $e');
+      if (e is DioException && e.response?.statusCode == 409) return true;
+      rethrow;
     }
   }
 
@@ -89,16 +104,6 @@ class ReviewRemoteDataSource {
       );
     } catch (e) {
       throw Exception('Failed to get statistics: $e');
-    }
-  }
-
-  /// Mark a review as helpful
-  Future<void> markHelpful(int reviewId) async {
-    final dio = _dioClient.dio;
-    try {
-      await dio.post('/v1/reviews/$reviewId/helpful');
-    } catch (e) {
-      throw Exception('Failed to mark review as helpful: $e');
     }
   }
 }

@@ -78,6 +78,8 @@ class ApiErrorMapper {
         lower.contains('<!doctype') ||
         lower.contains('socketexception') ||
         lower.contains('formatexception') ||
+        lower.contains('timeoutexception') ||
+        lower.contains('platformexception') ||
         lower.contains('status code of') ||
         lower.contains('handshake') ||
         lower.contains('connection refused') ||

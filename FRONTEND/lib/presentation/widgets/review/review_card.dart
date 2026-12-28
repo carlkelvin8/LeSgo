@@ -9,9 +9,8 @@ import 'package:timeago/timeago.dart' as timeago;
 /// Displays a single review with user info, rating, and comment
 class ReviewCard extends StatelessWidget {
   final ReviewDto review;
-  final VoidCallback? onHelpful;
 
-  const ReviewCard({super.key, required this.review, this.onHelpful});
+  const ReviewCard({super.key, required this.review});
 
   @override
   Widget build(BuildContext context) {
@@ -103,53 +102,6 @@ class ReviewCard extends StatelessWidget {
               ),
             ),
           ],
-
-          // Helpful Button
-          SizedBox(height: ResponsiveUtils.spacing(context, 12)),
-          Row(
-            children: [
-              InkWell(
-                onTap: onHelpful,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: ResponsiveUtils.spacing(context, 12),
-                    vertical: ResponsiveUtils.spacing(context, 6),
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface(context, Colors.grey.shade100),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.thumb_up_outlined,
-                        size: 14,
-                        color: AppColors.foreground(
-                          context,
-                          Colors.grey.shade700,
-                        ),
-                      ),
-                      SizedBox(width: ResponsiveUtils.spacing(context, 6)),
-                      Text(
-                        'Helpful (${review.helpfulCount})',
-                        style: TextStyle(
-                          fontFamily: 'TT Fors',
-                          fontSize: ResponsiveUtils.fontSize(context, 12),
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.foreground(
-                            context,
-                            Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );

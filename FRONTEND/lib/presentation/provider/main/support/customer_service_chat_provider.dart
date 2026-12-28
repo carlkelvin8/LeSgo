@@ -162,7 +162,7 @@ class CustomerServiceChatNotifier
       state = state.copyWith(
         isSending: false,
         isConfigured: false,
-        error: e.toString(),
+        error: ApiErrorMapper.message(e),
       );
     } on GeminiServiceException catch (e) {
       state = state.copyWith(isSending: false, error: e.message);
